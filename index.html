@@ -1241,7 +1241,12 @@ function editorInst(i){
    <div class="field"><label>Parcela na fatura aberta (${nomeMesLongo(aberta)})</label><input data-e="atual" type="number" min="1" step="1" value="${atual}"></div>
    <div class="field"><label>Total de parcelas</label><input data-e="total" type="number" min="1" step="1" value="${total}"></div>
    <div class="field"><label>Onde é cobrado</label><select data-e="account">${opcoes.map(o => `<option value="${safe(o.v)}"${o.v === i.account ? ' selected' : ''}>${safe(o.l)}</option>`).join('')}</select></div>
- </div><div class="capture-foot"><span class="stat-foot">As faturas em que a parcela aparece são recalculadas a partir da parcela atual e do total.</span><div class="capture-actions"><button type="button" class="secondary" data-inst-cancel>Cancelar</button><button type="button" data-inst-save>Salvar alterações</button></div></div></div>`;
+   <div class="field"><label>Sua parte por parcela (vazio = tudo)</label><input data-e="share" type="number" min="0" step="0.01" value="${i.share != null ? Number(i.share).toFixed(2) : ''}"></div>
+ </div>
+ ${devedoresDaParcela(i).map(d => `<div class="invoice-row"><div class="desc"><div>${safe(d.nome)} deve ${money(d.porParcela)} por parcela</div><span class="meta">${d.ids.length} ${d.ids.length === 1 ? 'parcela em aberto' : 'parcelas em aberto'} — ${money(d.total)}</span></div><div class="val"><button type="button" class="icon-btn" data-inst-rm-devedor="${d.ids.join(',')}" aria-label="Remover">✕</button></div></div>`).join('')}
+ <div class="debtors" data-inst-debtors></div>
+ <div class="capture-foot" style="margin-top:6px"><button type="button" class="secondary" data-inst-add-debtor>+ Alguém me deve</button><span class="capture-summary" data-inst-resumo></span></div>
+ <div class="capture-foot"><span class="stat-foot">As faturas em que a parcela aparece são recalculadas a partir da parcela atual e do total.</span><div class="capture-actions"><button type="button" class="secondary" data-inst-cancel>Cancelar</button><button type="button" data-inst-save>Salvar alterações</button></div></div></div>`;
 }
 
 async function salvarInst(box, btn){
@@ -1252,11 +1257,35 @@ async function salvarInst(box, btn){
  if(!(amount > 0)){ alert('Informe um valor maior que zero.'); return; }
  if(!(total >= 1) || !(atual >= 1) || atual > total){ alert('A parcela atual precisa estar entre 1 e o total de parcelas.'); return; }
  const startMonth = ymAdd(faturaAberta(), -(atual - 1)), endMonth = ymAdd(startMonth, total - 1);
- const upd = {description:name, installment_amount:round2(amount), total_installments:total, current_installment:atual, start_date:`${startMonth}-01`, end_date:`${endMonth}-01`, account:account || null};
+ const jaDevido = round2(devedoresDaParcela(i).reduce((s, d) => s + d.porParcela, 0));
+ const novos = lerDevedores(box.querySelector('[data-inst-debtors]'));
+ const shRaw = val('share');
+ let share = shRaw === '' ? null : Number(shRaw);
+ if(novos.length || jaDevido){
+   if(share == null) share = round2(amount - jaDevido - novos.reduce((s, d) => s + (d.amount > 0 ? d.amount : 0), 0));
+   const erro = validarCaptura({total:round2(amount - jaDevido), share, debtors:novos}); if(erro){ alert(erro); return; }
+ } else if(share != null && (!(share >= 0) || share > amount)){ alert('Sua parte não pode ser negativa nem maior que a parcela.'); return; }
+ const upd = {description:name, installment_amount:round2(amount), total_installments:total, current_installment:atual, start_date:`${startMonth}-01`, end_date:`${endMonth}-01`, account:account || null, share: share != null && share < amount ? round2(share) : null};
  btn.disabled = true; btn.textContent = 'Salvando…';
  const {error} = await supabaseClient.from('installments').update(upd).eq('id', i.id);
  if(error){ console.error('Erro ao editar parcelamento:', error.message); alert('Não foi possível salvar: ' + error.message); btn.disabled = false; btn.textContent = 'Salvar alterações'; return; }
- Object.assign(i, {name, amount:upd.installment_amount, total, current:atual, startMonth, endMonth, account:account || ''});
+ Object.assign(i, {name, amount:upd.installment_amount, total, current:atual, startMonth, endMonth, account:account || '', share:upd.share});
+ // Novos devedores: uma cobrança por parcela, da parcela da fatura aberta até a última.
+ if(novos.length){
+   const {data:{session}} = await supabaseClient.auth.getSession();
+   const rows = [];
+   for(const d of novos){
+     const pessoa = await garantirPessoa(d.name, session.user.id); if(!pessoa) continue;
+     for(let k = atual - 1; k < total; k++){
+       const venc = ymAdd(startMonth, k);
+       rows.push({id:crypto.randomUUID(), user_id:session.user.id, person_id:pessoa.id, transaction_id:null, installment_id:i.id,
+         description:`${name} (${k + 1}/${total})`, amount:round2(d.amount), due_date:`${venc}-${String(DIA_VENCIMENTO).padStart(2,'0')}`});
+     }
+   }
+   const r = rows.length ? await supabaseClient.from('receivables').insert(rows) : {error:null};
+   if(r.error){ console.error('Erro ao registrar quem deve:', r.error.message); alert('O parcelamento foi salvo, mas não foi possível registrar quem deve: ' + r.error.message); }
+   await carregarRecebiveis();
+ }
  editandoInst = null; saveLocal(); render(); setStatus('Parcelamento atualizado');
 }
 
@@ -1295,6 +1324,16 @@ document.addEventListener('click', e => {
  const ib = e.target.closest('[data-inst-box]');
  if(ib){
    if(e.target.closest('[data-inst-cancel]')){ editandoInst = null; rerenderListas(); return; }
+   if(e.target.closest('[data-inst-add-debtor]')){
+     const v = Number(ib.querySelector('[data-e=amount]').value), inst = state.installments.find(x => x.id === ib.dataset.instBox);
+     if(!(v > 0)){ alert('Informe o valor da parcela antes de dividir.'); return; }
+     const ja = round2(devedoresDaParcela(inst).reduce((s, d) => s + d.porParcela, 0));
+     adicionarDevedor(ib.querySelector('[data-inst-debtors]'), ib.querySelector('[data-e=share]'), v, ja);
+     const lb = ib.querySelector('[data-inst-debtors]').lastElementChild.querySelectorAll('label')[1]; if(lb) lb.textContent = 'Deve por parcela (R$)';
+     atualizarResumoEditorInst(ib); return;
+   }
+   const rmRow = e.target.closest('[data-remove-debtor]'); if(rmRow){ rmRow.closest('.debtor-row').remove(); atualizarResumoEditorInst(ib); return; }
+   const rmDev = e.target.closest('[data-inst-rm-devedor]'); if(rmDev){ void cancelarRecebiveis(rmDev.dataset.instRmDevedor.split(',')); return; }
    const sv = e.target.closest('[data-inst-save]'); if(sv) void salvarInst(ib, sv); return;
  }
  const fb = e.target.closest('[data-fixo-box]');
@@ -1770,6 +1809,23 @@ $('instAddDebtor').addEventListener('click', () => {
 });
 $('instDebtors').addEventListener('click', e => { const rm = e.target.closest('[data-remove-debtor]'); if(rm){ rm.closest('.debtor-row').remove(); atualizarResumoInst(); } });
 $('installmentForm').addEventListener('input', atualizarResumoInst);
+
+// Quem já deve parte de um parcelamento (cobranças em aberto ligadas a ele), agrupado por pessoa.
+function devedoresDaParcela(i){
+ if(!i) return [];
+ const m = new Map();
+ for(const r of extra.receivables.filter(r => r.installment_id === i.id)){
+   if(!m.has(r.person_id)) m.set(r.person_id, {nome:r.personName, porParcela:r.amount, total:0, ids:[]});
+   const g = m.get(r.person_id); g.total = round2(g.total + r.amount); g.ids.push(r.id);
+ }
+ return [...m.values()];
+}
+function atualizarResumoEditorInst(ib){
+ const inst = state.installments.find(x => x.id === ib.dataset.instBox);
+ const sh = ib.querySelector('[data-e=share]').value;
+ resumoDivisao(ib.querySelector('[data-inst-resumo]'), Number(ib.querySelector('[data-e=amount]').value) || 0, sh === '' ? NaN : Number(sh), lerDevedores(ib.querySelector('[data-inst-debtors]')), devedoresDaParcela(inst).reduce((s, d) => s + d.porParcela, 0));
+}
+document.addEventListener('input', e => { const ib = e.target.closest('[data-inst-box]'); if(ib && ib.querySelector('[data-inst-resumo]')) atualizarResumoEditorInst(ib); });
 aplicarConfig(null);
 montarCategorias();
 irPara(location.hash.slice(1));render();renderPending();renderReceivables();renderFixos();renderPagar();
