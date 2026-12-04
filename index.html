@@ -128,12 +128,12 @@
       <form id="payableForm" class="form-grid"><div class="field"><label for="payCreditor">Para quem</label><input id="payCreditor" required maxlength="60" list="peopleList" placeholder="Nome"></div><div class="field"><label for="payDesc">Descrição</label><input id="payDesc" required maxlength="100" placeholder="Ex.: empréstimo"></div><div class="field"><label for="payAmount">Valor (R$)</label><input id="payAmount" type="number" min="0.01" step="0.01" required placeholder="0,00"></div><div class="field"><label for="payDue">Vencimento (opcional)</label><input id="payDue" type="date"></div><div class="form-actions"><button type="submit">Salvar</button></div></form>
     </section>
     <section class="card lower" data-pages="lancar"><div class="section-head"><div><h2>Gasto ou recebimento</h2><p>Compras feitas fora do iPhone, receitas e o VR.</p></div></div>
-      <form id="transactionForm" class="form-grid"><div class="field"><label for="descricao">Nome <span class="req" aria-hidden="true">*</span></label><input id="descricao" required maxlength="100" placeholder="Ex.: mercado, transporte..."></div><div class="field"><label for="valor">Valor total (R$) <span class="req" aria-hidden="true">*</span></label><input id="valor" type="number" min="0.01" step="0.01" required placeholder="0,00"></div><div class="field"><label for="tipo">Tipo</label><select id="tipo"><option value="expense">Despesa</option><option value="income">Receita</option></select></div><div class="field"><label for="categoria">Categoria <span class="req" aria-hidden="true">*</span></label><select id="categoria" required><option value="" disabled selected>Selecione…</option><option>Alimentação</option><option>Compras</option><option value="Pagamento">Pagamento (fatura ou dívida)</option></select></div><div class="field"><label for="cartao">Conta ou cartão <span class="req" aria-hidden="true">*</span></label><select id="cartao" required><option value="" disabled selected>Selecione…</option><option>Conta corrente</option><option value="Visa Infinite Principal">Cartão da mãe (Visa Infinite)</option><option>Bradesco</option><option>Itaú</option><option>Nubank</option><option>Dinheiro</option><option>Outro</option></select></div><div class="field"><label for="data">Data <span class="req" aria-hidden="true">*</span></label><input id="data" type="date" required></div><div class="field"><label for="divisao">Sua parte (R$; opcional)</label><input id="divisao" type="number" min="0" step="0.01" placeholder="Se dividir, informe sua parte"></div><div class="tx-split"><div class="debtors" id="txDebtors"></div><div class="capture-foot"><button type="button" class="secondary" id="txAddDebtor">+ Alguém me deve</button><span class="capture-summary" id="txSplitSummary"></span></div></div><div class="form-actions"><button type="submit">Salvar transação</button></div></form>
+      <form id="transactionForm" class="form-grid"><div class="field"><label for="descricao">Nome <span class="req" aria-hidden="true">*</span></label><input id="descricao" required maxlength="100" placeholder="Ex.: mercado, transporte..."></div><div class="field"><label for="valor">Valor total (R$) <span class="req" aria-hidden="true">*</span></label><input id="valor" type="number" min="0.01" step="0.01" required placeholder="0,00"></div><div class="field"><label for="tipo">Tipo</label><select id="tipo"><option value="expense">Despesa</option><option value="income">Receita</option></select></div><div class="field"><label for="categoria">Categoria <span class="req" aria-hidden="true">*</span></label><select id="categoria" required><option value="" disabled selected>Selecione…</option><option>Alimentação</option><option>Compras</option><option value="Pagamento">Pagamento (fatura ou dívida)</option></select></div><div class="field"><label for="cartao">Conta ou cartão <span class="req" aria-hidden="true">*</span></label><select id="cartao" required><option value="" disabled selected>Selecione…</option><option>Conta corrente</option><option value="Visa Infinite Principal">Cartão da mãe (Visa Infinite)</option><option>Bradesco</option><option>Itaú</option><option>Nubank</option><option>Dinheiro</option><option>Outro</option></select></div><div class="field"><label for="data">Data <span class="req" aria-hidden="true">*</span></label><input id="data" type="date" required></div><div class="field"><label for="txForma">Pagamento</label><select id="txForma"><option value="1">À vista</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option><option value="6">6x</option><option value="7">7x</option><option value="8">8x</option><option value="9">9x</option><option value="10">10x</option><option value="11">11x</option><option value="12">12x</option><option value="13">13x</option><option value="14">14x</option><option value="15">15x</option><option value="16">16x</option><option value="17">17x</option><option value="18">18x</option><option value="19">19x</option><option value="20">20x</option><option value="21">21x</option><option value="22">22x</option><option value="23">23x</option><option value="24">24x</option></select><div class="stat-foot" id="txFormaHint"></div></div><div class="field"><label for="divisao">Sua parte (R$; opcional)</label><input id="divisao" type="number" min="0" step="0.01" placeholder="Se dividir, informe sua parte"></div><div class="tx-split"><div class="debtors" id="txDebtors"></div><div class="capture-foot"><button type="button" class="secondary" id="txAddDebtor">+ Alguém me deve</button><span class="capture-summary" id="txSplitSummary"></span></div></div><div class="form-actions"><button type="submit">Salvar transação</button></div></form>
       <p class="stat-foot" style="margin:10px 0 0"><span class="req">*</span> campos obrigatórios</p>
       <p class="form-msg" id="txMsg" role="status"></p>
     </section>
     <section class="card lower" data-pages="lancar"><div class="section-head"><div><h2>Parcelamento</h2><p>Informe a parcela que cai na fatura aberta; as demais são distribuídas nas faturas seguintes.</p></div></div>
-      <form id="installmentForm" class="form-grid"><div class="field"><label for="instName">Descrição</label><input id="instName" required maxlength="100" placeholder="Ex.: notebook"></div><div class="field"><label for="instValue">Valor da parcela (R$)</label><input id="instValue" type="number" min="0.01" step="0.01" required placeholder="0,00"></div><div class="field"><label for="instCurrent">Parcela na fatura aberta</label><input id="instCurrent" type="number" min="1" step="1" required value="1"></div><div class="field"><label for="instTotal">Total de parcelas</label><input id="instTotal" type="number" min="1" step="1" required placeholder="Ex.: 12"></div><div class="field"><label for="instAccount">Onde é cobrado</label><select id="instAccount"><option value="Cartão da mãe">Cartão da mãe</option><option value="Mãe">Por fora (direto para a mãe)</option><option value="Nubank">Nubank</option><option value="Outro">Outro</option></select></div><div class="form-actions"><button type="submit">Salvar parcelamento</button></div></form>
+      <form id="installmentForm" class="form-grid"><div class="field"><label for="instName">Descrição</label><input id="instName" required maxlength="100" placeholder="Ex.: notebook"></div><div class="field"><label for="instValue">Valor da parcela (R$)</label><input id="instValue" type="number" min="0.01" step="0.01" required placeholder="0,00"></div><div class="field"><label for="instCurrent">Parcela na fatura aberta</label><input id="instCurrent" type="number" min="1" step="1" required value="1"></div><div class="field"><label for="instTotal">Total de parcelas</label><input id="instTotal" type="number" min="1" step="1" required placeholder="Ex.: 12"></div><div class="field"><label for="instAccount">Onde é cobrado</label><select id="instAccount"><option value="Cartão da mãe">Cartão da mãe</option><option value="Mãe">Por fora (direto para a mãe)</option><option value="Nubank">Nubank</option><option value="Outro">Outro</option></select></div><div class="field"><label for="instShare">Sua parte por parcela (opcional)</label><input id="instShare" type="number" min="0" step="0.01" placeholder="Se dividir"></div><div class="tx-split"><div class="debtors" id="instDebtors"></div><div class="capture-foot"><button type="button" class="secondary" id="instAddDebtor">+ Alguém me deve</button><span class="capture-summary" id="instSplitSummary"></span></div></div><div class="form-actions"><button type="submit">Salvar parcelamento</button></div></form>
       <p class="form-msg" id="instMsg" role="status"></p>
     </section>
     <section class="card lower invoice" id="fatura" data-pages="painel fatura">
@@ -173,8 +173,8 @@ function setStatus(message){ $('syncStatus').textContent = message; }
 function safe(s){ return String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function transactionToDb(t,userId){ return {id:t.id,user_id:userId,description:t.description,amount:t.amount,my_share:t.share ?? null,type:t.type,category:t.category || 'Outros',transaction_date:t.date,account:t.account || null}; }
 function transactionFromDb(t){ return {id:t.id,description:t.description,amount:Number(t.amount),share:t.my_share == null ? null : Number(t.my_share),type:t.type,category:t.category || 'Outros',date:t.transaction_date,account:t.account || ''}; }
-function installmentToDb(i,userId){ return {id:i.id,user_id:userId,description:i.name,installment_amount:i.amount,total_installments:i.total??null,current_installment:i.current??null,start_date:i.startMonth?`${i.startMonth}-01`:null,end_date:`${i.endMonth}-01`,account:i.account||null}; }
-function installmentFromDb(i){ return {id:i.id,name:i.description,amount:Number(i.installment_amount),endMonth:String(i.end_date || localDate(today)).slice(0,7),startMonth:i.start_date?String(i.start_date).slice(0,7):null,account:i.account||'',total:i.total_installments??null,current:i.current_installment??null}; }
+function installmentToDb(i,userId){ return {id:i.id,user_id:userId,description:i.name,installment_amount:i.amount,total_installments:i.total??null,current_installment:i.current??null,start_date:i.startMonth?`${i.startMonth}-01`:null,end_date:`${i.endMonth}-01`,account:i.account||null,share:i.share??null}; }
+function installmentFromDb(i){ return {id:i.id,name:i.description,amount:Number(i.installment_amount),endMonth:String(i.end_date || localDate(today)).slice(0,7),startMonth:i.start_date?String(i.start_date).slice(0,7):null,account:i.account||'',total:i.total_installments??null,current:i.current_installment??null,share:i.share==null?null:Number(i.share)}; }
 async function syncTransactionToSupabase(t){
  const {data:{session},error:sessionError}=await supabaseClient.auth.getSession(); if(sessionError) throw sessionError; if(!session) return false;
  const {error}=await supabaseClient.from('transactions').upsert(transactionToDb(t,session.user.id),{onConflict:'id'}); if(error) throw error; return true;
@@ -232,7 +232,7 @@ function renderStats(){
  // Você gastou (sua parte, ciclo da fatura aberta)
  const compras = state.transactions.filter(t => t.type === 'expense' && t.category !== 'Pagamento' && noCiclo(t.date));
  const meus = compras.reduce((s, t) => s + Number(t.share ?? t.amount), 0);
- const parc = state.installments.filter(i => parcelaNaFatura(i, venc)).reduce((s, i) => s + Number(i.amount), 0);
+ const parc = state.installments.filter(i => parcelaNaFatura(i, venc)).reduce((s, i) => s + minhaParteParcela(i), 0);
  const fixosTot = extra.fixos.reduce((s, f) => s + minhaParteFixo(f), 0);
  const pend = extra.captures.filter(c => c.amount != null && noCiclo(dataSP(c.captured_at)));
  $('statExpenses').textContent = money(meus + parc + fixosTot);
@@ -260,12 +260,12 @@ $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginBu
 supabaseClient.auth.onAuthStateChange((_event,session)=>{setTimeout(()=>{void handleSession(session);},0);});
 supabaseClient.auth.getSession().then(({data,error})=>{if(error){console.error('Erro ao verificar sessão:',error.message);$('loginMessage').textContent='Não foi possível verificar a sessão.';return;}void handleSession(data.session);});
 $('logoutBtn').addEventListener('click',async()=>{const {error}=await supabaseClient.auth.signOut();if(error){alert('Não foi possível sair: '+error.message);return;}activeUserId=null;limparDadosLocais();limparExtras();atualizarAcesso(null);$('loginPassword').value='';});
-document.addEventListener('click',async e=>{const td=e.target.closest('[data-delete-transaction]');if(td){const id=td.dataset.deleteTransaction;if(!confirm('Excluir esta transação?'))return;state.transactions=state.transactions.filter(t=>t.id!==id);saveLocal();render();try{const {data:{session}}=await supabaseClient.auth.getSession();if(session){const {error}=await supabaseClient.from('transactions').delete().eq('id',id).eq('user_id',session.user.id);if(error)throw error;}setStatus('Transação excluída');}catch(error){console.error('Erro ao excluir transação:',error.message);alert('Foi removida do painel, mas houve erro ao excluir da nuvem: '+error.message);}return;}const ins=e.target.closest('[data-delete-installment]');if(ins){const id=ins.dataset.deleteInstallment;if(!confirm('Excluir esta parcela?'))return;state.installments=state.installments.filter(i=>i.id!==id);saveLocal();render();try{const {data:{session}}=await supabaseClient.auth.getSession();if(session){const {error}=await supabaseClient.from('installments').delete().eq('id',id).eq('user_id',session.user.id);if(error)throw error;}setStatus('Parcela excluída');}catch(error){console.error('Erro ao excluir parcela:',error.message);alert('Foi removida do painel, mas houve erro ao excluir da nuvem: '+error.message);}}});
+document.addEventListener('click',async e=>{const td=e.target.closest('[data-delete-transaction]');if(td){const id=td.dataset.deleteTransaction;if(!confirm('Excluir esta transação?'))return;state.transactions=state.transactions.filter(t=>t.id!==id);saveLocal();render();try{const {data:{session}}=await supabaseClient.auth.getSession();if(session){const {error}=await supabaseClient.from('transactions').delete().eq('id',id).eq('user_id',session.user.id);if(error)throw error;}setStatus('Transação excluída');}catch(error){console.error('Erro ao excluir transação:',error.message);alert('Foi removida do painel, mas houve erro ao excluir da nuvem: '+error.message);}return;}const ins=e.target.closest('[data-delete-installment]');if(ins){const id=ins.dataset.deleteInstallment;if(!confirm('Excluir esta parcela?'))return;state.installments=state.installments.filter(i=>i.id!==id);saveLocal();render();try{const {data:{session}}=await supabaseClient.auth.getSession();if(session){const {error}=await supabaseClient.from('installments').delete().eq('id',id).eq('user_id',session.user.id);if(error)throw error;}await carregarRecebiveis();setStatus('Parcela excluída');}catch(error){console.error('Erro ao excluir parcela:',error.message);alert('Foi removida do painel, mas houve erro ao excluir da nuvem: '+error.message);}}});
 $('exportBtn').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='backup-controle-financeiro.json';a.click();URL.revokeObjectURL(url);});
 $('newTransactionBtn').addEventListener('click',()=>abrirLancamento('tx'));
 // ===== Capturas pendentes (iPhone) e valores a receber =====
 // Mantidos fora de `state` para não irem ao localStorage nem ao backup local: a fonte é sempre o Supabase.
-let extra = {captures:[], receivables:[], people:[], closings:{}, balance:null, balances:{}, envelopes:{}, fixos:[], payables:[], debts:[], pagamentos:new Set()};
+let extra = {captures:[], receivables:[], people:[], closings:{}, balance:null, balances:{}, envelopes:{}, fixos:[], payables:[], debts:[], debtsFuturas:[], pagamentos:new Set()};
 const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
 const fmtDateTime = iso => new Date(iso).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
 const fmtDate = iso => new Date(iso).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
@@ -292,7 +292,7 @@ async function carregarPendentes(){
 
 async function carregarRecebiveis(){
  const [rRes, pRes] = await Promise.all([
-   supabaseClient.from('receivables').select('id,description,amount,status,created_at,person_id,transaction_id,people(name)').eq('status','open').order('created_at',{ascending:false}),
+   supabaseClient.from('receivables').select('id,description,amount,status,created_at,due_date,installment_id,person_id,transaction_id,people(name)').eq('status','open').order('created_at',{ascending:false}),
    supabaseClient.from('people').select('id,name').order('name')
  ]);
  if(rRes.error){ console.error('Erro ao carregar valores a receber:', rRes.error.message); setStatus('Erro ao carregar valores a receber'); return; }
@@ -330,6 +330,7 @@ function renderPending(){
        <div class="field"><label>Descrição</label><input data-f="desc" maxlength="100" value="${safe(c.merchant || '')}"></div>
        <div class="field"><label>Categoria</label><select data-f="cat">${cats.map(o => `<option${o === cat ? ' selected' : ''}>${safe(o)}</option>`).join('')}</select></div>
        <div class="field"><label>Sua parte (R$)</label><input data-f="share" type="number" min="0" step="0.01" value="${c.amount.toFixed(2)}"></div>
+       <div class="field"><label>Pagamento</label><select data-f="parc"><option value="1">À vista</option><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option><option value="6">6x</option><option value="7">7x</option><option value="8">8x</option><option value="9">9x</option><option value="10">10x</option><option value="11">11x</option><option value="12">12x</option><option value="13">13x</option><option value="14">14x</option><option value="15">15x</option><option value="16">16x</option><option value="17">17x</option><option value="18">18x</option><option value="19">19x</option><option value="20">20x</option><option value="21">21x</option><option value="22">22x</option><option value="23">23x</option><option value="24">24x</option></select></div>
        <div class="form-actions"><button type="button" class="secondary" data-add-debtor>+ Alguém me deve</button></div>
      </div>
      <div class="debtors"></div>
@@ -388,7 +389,17 @@ async function classificarCaptura(item, btn){
  const data = readCapture(item);
  const erro = validarCaptura(data);
  if(erro){ alert(erro); return; }
+ const nParc = parseInt(item.querySelector('[data-f=parc]').value, 10) || 1;
  btn.disabled = true; btn.textContent = 'Classificando…';
+ if(nParc > 1){
+   const inst = await criarParcelamento({name:item.querySelector('[data-f=desc]').value.trim() || data.cap.merchant || 'Compra', total:data.total, n:nParc,
+     startMonth:faturaDaData(dataSP(data.cap.captured_at)), account:data.cap.card || CARTOES_DA_MAE[0] || 'Outro', shareTotal:round2(data.share), debtorsTotal:data.debtors});
+   if(!inst){ btn.disabled = false; btn.textContent = 'Classificar'; return; }
+   const {error} = await supabaseClient.from('capture_inbox').update({status:'classified'}).eq('id', data.cap.id);
+   if(error) alert('O parcelamento foi criado, mas a compra continua em Pendentes: ' + error.message + '. Descarte-a manualmente.');
+   else removerCapturaDaTela(item, data.cap.id);
+   setStatus(`Compra parcelada em ${nParc}x`); return;
+ }
  const {error} = await supabaseClient.rpc('classify_capture', {
    p_capture_id: data.cap.id,
    p_my_share: round2(data.share),
@@ -419,19 +430,21 @@ async function descartarCaptura(item, btn){
 
 function renderReceivables(){
  // O que a mãe deve não aparece aqui: é compensado direto no Pix da fatura.
- const list = $('receivableList'), open = extra.receivables.filter(r => !(CFG.mom_compensation && ehMae(r.personName)));
+ const list = $('receivableList'), todos = extra.receivables.filter(r => !(CFG.mom_compensation && ehMae(r.personName)));
+ const open = todos.filter(r => !ehFuturo(r)), futuros = todos.filter(ehFuturo);
  $('emptyReceivables').classList.toggle('hidden', open.length > 0);
  $('receivableTotal').textContent = money(open.reduce((s,r) => s + r.amount, 0));
  const groups = new Map();
  for(const r of open){
-   if(!groups.has(r.person_id)) groups.set(r.person_id, {name:r.personName, items:[], total:0});
+   if(!groups.has(r.person_id)) groups.set(r.person_id, {name:r.personName, items:[], total:0, fut:futuros.filter(f => f.person_id === r.person_id)});
    const g = groups.get(r.person_id); g.items.push(r); g.total += r.amount;
  }
  list.innerHTML = [...groups.values()].sort((a,b) => b.total - a.total).map(g => `
    <div class="receivable-group">
      <div class="receivable-head"><div><strong>${safe(g.name)}</strong><div class="stat-foot">${g.items.length} ${g.items.length === 1 ? 'valor em aberto' : 'valores em aberto'}</div></div><div style="display:flex;align-items:center;gap:10px"><span class="receivable-sum green">${money(g.total)}</span><button type="button" class="secondary" data-paid="${g.items.map(i => safe(i.id)).join(',')}">Recebi tudo</button></div></div>
-     <div class="table-wrap"><table><tbody>${g.items.map(i => `<tr><td>${safe(i.description)}</td><td>${fmtDate(i.created_at)}</td><td><strong>${money(i.amount)}</strong></td><td style="text-align:right;white-space:nowrap"><button type="button" class="secondary" data-paid="${safe(i.id)}">Recebi</button><button type="button" class="icon-btn" data-cancel-rec="${safe(i.id)}" aria-label="Excluir">✕</button></td></tr>`).join('')}</tbody></table></div>
-   </div>`).join('');
+     <div class="table-wrap"><table><tbody>${g.items.map(i => `<tr><td>${safe(i.description)}</td><td>${i.due_date ? 'vence ' + fmtCurta(String(i.due_date).slice(0,10)) : fmtDate(i.created_at)}</td><td><strong>${money(i.amount)}</strong></td><td style="text-align:right;white-space:nowrap"><button type="button" class="secondary" data-paid="${safe(i.id)}">Recebi</button><button type="button" class="icon-btn" data-cancel-rec="${safe(i.id)}" aria-label="Excluir">✕</button></td></tr>`).join('')}</tbody></table></div>
+     ${g.fut.length ? `<div class="env-note">+ ${g.fut.length} ${g.fut.length === 1 ? 'parcela futura' : 'parcelas futuras'} (${money(g.fut.reduce((s, f) => s + f.amount, 0))}), que aparecem aqui quando a fatura delas abrir.</div>` : ''}
+   </div>`).join('') + (futuros.some(f => !open.some(o => o.person_id === f.person_id)) ? `<div class="env-note">Parcelas futuras de quem não deve nada agora: ${money(futuros.filter(f => !open.some(o => o.person_id === f.person_id)).reduce((s, f) => s + f.amount, 0))}.</div>` : '');
 }
 
 async function marcarRecebido(ids, btn){
@@ -476,7 +489,11 @@ $('refreshExtrasBtn').addEventListener('click', async e => { e.target.disabled =
 // ===== Acerto com a mãe =====
 // "Mãe", "mae", "MAE", "Mamãe", "minha mãe"… contam como a mesma pessoa para a compensação.
 const ehMae = nome => ['mae', 'mamae', 'minha mae'].includes(String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase());
-function dataDoRecebivel(r){ const t = r.transaction_id && state.transactions.find(x => x.id === r.transaction_id); return t ? t.date : dataSP(r.created_at); }
+function dataDoRecebivel(r){
+ // Parcela: pertence à fatura do vencimento (usa a data de fechamento dela).
+ if(r.installment_id && r.due_date) return fechamentoDaFatura(String(r.due_date).slice(0,7));
+ const t = r.transaction_id && state.transactions.find(x => x.id === r.transaction_id); return t ? t.date : dataSP(r.created_at);
+}
 // Regra: Pix = max(0, compras no cartão dela + parcelas do cartão dela − VR do ciclo) + parcelas fora do cartão.
 // A fatura é identificada pelo mês de vencimento; ela fecha no dia 29 do mês anterior.
 let CARTOES_DA_MAE = [];            // user_settings.card_accounts
@@ -569,12 +586,14 @@ $('installmentForm').addEventListener('submit', async e => {
  e.preventDefault();
  const amount = Number($('instValue').value), atual = parseInt($('instCurrent').value, 10), total = parseInt($('instTotal').value, 10);
  if(!(amount > 0) || !(total >= 1) || !(atual >= 1) || atual > total){ alert('Confira o valor e as parcelas: a parcela atual não pode ser maior que o total.'); return; }
- const startMonth = ymAdd(faturaAberta(), -(atual - 1));
- const installment = {id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), name: $('instName').value.trim(), amount, startMonth, endMonth: ymAdd(startMonth, total - 1), account: $('instAccount').value, total, current: atual};
- state.installments.push(installment); saveLocal(); render();
- try{ await syncInstallmentToSupabase(installment); setStatus('Parcelamento salvo na nuvem'); }
- catch(error){ console.error('Erro ao salvar parcelamento:', error.message); setStatus('Erro ao salvar parcelamento na nuvem'); alert('O parcelamento ficou salvo neste navegador, mas não foi possível sincronizá-lo: ' + error.message); }
- e.target.reset(); $('instCurrent').value = 1; $('instMsg').textContent = `Salvo: ${installment.name} — ${money(installment.amount)} por mês`;
+ const shRaw = $('instShare').value, debtors = lerDevedores($('instDebtors'));
+ const share = shRaw === '' ? (debtors.length ? round2(amount - debtors.reduce((s, d) => s + (d.amount > 0 ? d.amount : 0), 0)) : null) : Number(shRaw);
+ if(debtors.length){ const erro = validarCaptura({total:amount, share, debtors}); if(erro){ alert(erro); return; } }
+ else if(share != null && (!(share >= 0) || share > amount)){ alert('Sua parte não pode ser negativa nem maior que a parcela.'); return; }
+ const inst = await criarParcelamento({name:$('instName').value.trim(), parcela:amount, n:total, atual, startMonth:ymAdd(faturaAberta(), -(atual - 1)), account:$('instAccount').value, shareParcela:share, debtorsParcela:debtors});
+ if(!inst) return;
+ e.target.reset(); $('instCurrent').value = 1; $('instDebtors').innerHTML = ''; $('instSplitSummary').textContent = '';
+ $('instMsg').textContent = `Salvo: ${inst.name} — ${money(inst.amount)} por mês${debtors.length ? ` — a receber por parcela: ${debtors.map(d => `${d.name} ${money(d.amount)}`).join(', ')}` : ''}`;
 });
 
 // ===== Saldo em conta e salário automático =====
@@ -728,6 +747,15 @@ $('transactionForm').addEventListener('submit', async e => {
    const erro = validarCaptura({total:amount, share, debtors}); if(erro){ alert(erro); return; }
  } else if(share === 0){ alert('Sua parte só pode ser zero se alguém te deve o valor. Use "+ Alguém me deve".'); return; }
 
+ const nParc = parseInt($('txForma').value, 10) || 1;
+ if(nParc > 1){
+   if(tipo !== 'expense'){ alert('Só despesas podem ser parceladas.'); return; }
+   const inst = await criarParcelamento({name:$('descricao').value.trim(), total:amount, n:nParc, startMonth:faturaDaData($('data').value), account:$('cartao').value, shareTotal:share, debtorsTotal:debtors});
+   if(!inst) return;
+   e.target.reset(); montarCategorias(); $('data').value = localDate(today); $('txDebtors').innerHTML = ''; $('txSplitSummary').textContent = ''; atualizarHintParcelas();
+   $('txMsg').textContent = `Salvo: ${inst.name} em ${nParc}x de ${money(inst.amount)}, 1ª na fatura de ${mesCurtoParc(inst.startMonth)}${debtors.length ? ` — a receber por parcela: ${debtors.map(d => `${d.name} ${money(round2(d.amount / nParc))}`).join(', ')}` : ''}`;
+   return;
+ }
  const transaction = {id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), description:$('descricao').value.trim(), amount, share, type:tipo, category:$('categoria').value, date:$('data').value, account:$('cartao').value};
  state.transactions.push(transaction); saveLocal(); render();
  let sincronizou = false;
@@ -742,7 +770,7 @@ $('transactionForm').addEventListener('submit', async e => {
      else { msg += ` — a receber: ${debtors.map(d => `${d.name} ${money(d.amount)}`).join(', ')}`; await carregarRecebiveis(); }
    }
  }
- e.target.reset(); montarCategorias(); $('data').value = localDate(today); $('txDebtors').innerHTML = ''; $('txSplitSummary').textContent = '';
+ e.target.reset(); montarCategorias(); $('data').value = localDate(today); $('txDebtors').innerHTML = ''; $('txSplitSummary').textContent = ''; atualizarHintParcelas();
  $('txMsg').textContent = msg;
 });
 
@@ -767,7 +795,7 @@ function renderExtrato(){
  const parcelas = state.installments.filter(i => parcelaNaFatura(i, venc) && (!filtro || nomeContaExtrato(i.account) === filtro))
    .sort((a,b) => (CONTAS_FORA_DO_CARTAO_MAE.includes(a.account) - CONTAS_FORA_DO_CARTAO_MAE.includes(b.account)) || a.name.localeCompare(b.name));
  const tCompras = round2(lista.reduce((s, t) => s + Number(t.share ?? t.amount), 0));
- const tParcelas = round2(parcelas.reduce((s, i) => s + Number(i.amount), 0));
+ const tParcelas = round2(parcelas.reduce((s, i) => s + minhaParteParcela(i), 0));
  const fixosExt = extra.fixos.filter(f => !filtro || nomeContaExtrato(f.account) === filtro);
  const tFixos = round2(fixosExt.reduce((s, f) => s + minhaParteFixo(f), 0));
  const recPorTx = new Map();
@@ -803,8 +831,8 @@ function renderExtrato(){
  for(const i of parcelas){
    const fora = CONTAS_FORA_DO_CARTAO_MAE.includes(i.account), num = numeroParcela(i, venc);
    const nome = fora ? `<span class="marca">${safe(i.name)}</span>` : safe(i.name);
-   const val = fora ? `<span class="marca">${money(i.amount)}</span>` : money(i.amount);
-   html += `<div class="invoice-row"><div class="desc"><div>${nome}</div><span class="meta">${num ? 'Parcela ' + num + ' — ' : ''}${safe(nomeContaExtrato(i.account))}</span></div><div class="val"><button type="button" class="link-btn" data-edit-inst="${safe(i.id)}">Editar</button>${val}<button type="button" class="icon-btn" data-delete-installment="${safe(i.id)}" aria-label="Excluir parcelamento">✕</button></div></div>${editorInst(i)}`;
+   const val = fora ? `<span class="marca">${money(minhaParteParcela(i))}</span>` : money(minhaParteParcela(i));
+   html += `<div class="invoice-row"><div class="desc"><div>${nome}</div><span class="meta">${num ? 'Parcela ' + num + ' — ' : ''}${safe(nomeContaExtrato(i.account))}${i.share != null && i.share < i.amount ? ` — parcela ${money(i.amount)}` : ''}</span></div><div class="val"><button type="button" class="link-btn" data-edit-inst="${safe(i.id)}">Editar</button>${val}<button type="button" class="icon-btn" data-delete-installment="${safe(i.id)}" aria-label="Excluir parcelamento">✕</button></div></div>${editorInst(i)}`;
  }
  if(!parcelas.length) html += '<div class="invoice-empty">Nenhum parcelamento nesta fatura.</div>';
  html += '</div>';
@@ -1155,7 +1183,8 @@ async function carregarPagar(){
  if(pRes.error) console.error('Erro ao carregar contas a pagar:', pRes.error.message);
  if(dRes.error) console.error('Erro ao carregar dívidas vinculadas:', dRes.error.message);
  extra.payables = (pRes.data || []).map(p => ({...p, amount:Number(p.amount)}));
- extra.debts = (dRes.data || []).map(d => ({...d, amount:Number(d.amount)}));
+ const debts = (dRes.data || []).map(d => ({...d, amount:Number(d.amount)}));
+ extra.debts = debts.filter(d => !ehFuturo(d)); extra.debtsFuturas = debts.filter(ehFuturo);
  renderPagar();
 }
 function renderPagar(){
@@ -1166,13 +1195,14 @@ function renderPagar(){
  for(const p of extra.payables) add(p.creditor, {...p, vinculado:false});
  const total = [...extra.debts, ...extra.payables].reduce((s, x) => s + x.amount, 0);
  $('payableTotal').textContent = money(total);
- $('emptyPayables').classList.toggle('hidden', grupos.size > 0);
+ const fut = extra.debtsFuturas || [];
+ $('emptyPayables').classList.toggle('hidden', grupos.size > 0 || fut.length > 0);
  const venc = d => d ? ` — vence ${new Date(d + 'T12:00:00').toLocaleDateString('pt-BR')}` : '';
  $('payableList').innerHTML = [...grupos.entries()].map(([nome, itens]) => `<div class="receivable-group">
    <div class="receivable-head"><div><strong>${safe(nome)}</strong><div class="stat-foot">${itens.length} ${itens.length === 1 ? 'valor em aberto' : 'valores em aberto'}</div></div><span class="receivable-sum red">${money(itens.reduce((s, i) => s + i.amount, 0))}</span></div>
    ${itens.map(i => `<div class="invoice-row"><div class="desc"><div>${safe(i.description)}</div><span class="meta">${i.vinculado ? `registrado por ${safe(nome)}${i.data ? ' em ' + fmtCurta(i.data) : ''}` : 'registrado por você'}${venc(i.due_date)}</span></div><div class="val">${money(i.amount)}${i.vinculado ? '' : `<button type="button" class="secondary" style="padding:6px 10px" data-payable-paid="${safe(i.id)}">Paguei</button><button type="button" class="icon-btn" data-payable-delete="${safe(i.id)}" aria-label="Excluir">✕</button>`}</div></div>`).join('')}
    ${itens.some(i => i.vinculado) ? `<div class="env-note">Os valores registrados por ${safe(nome)} saem daqui quando ${safe(nome)} marcar como recebido.</div>` : ''}
- </div>`).join('');
+ </div>`).join('') + (fut.length ? `<div class="env-note">+ ${fut.length} ${fut.length === 1 ? 'parcela futura' : 'parcelas futuras'} (${money(fut.reduce((s, f) => s + f.amount, 0))}), que entram aqui quando a fatura delas abrir.</div>` : '');
 }
 $('payableForm').addEventListener('submit', async e => {
  e.preventDefault();
@@ -1676,6 +1706,70 @@ function prepararSimulador(){
 $('simVariavel').addEventListener('input', e => { e.target.dataset.editado = '1'; });
 $('simReserva').addEventListener('input', e => { e.target.dataset.editado = '1'; });
 $('simForm').addEventListener('submit', e => { e.preventDefault(); analisarCompra(); });
+
+// ===== Parcelamentos com divisão =====
+const minhaParteParcela = i => Number(i.share ?? i.amount);
+const mesCurtoParc = ym => `${['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][Number(ym.slice(5,7)) - 1]}/${ym.slice(2,4)}`;
+// Valor que vence depois da fatura aberta (parcela futura).
+function ehFuturo(r){ return Boolean(r.due_date) && String(r.due_date).slice(0,10) > `${faturaAberta()}-${String(DIA_VENCIMENTO).padStart(2,'0')}`; }
+
+async function garantirPessoa(nome, userId){
+ let pessoa = extra.people.find(p => p.name.trim().toLowerCase() === nome.trim().toLowerCase());
+ if(pessoa) return pessoa;
+ const {data, error} = await supabaseClient.from('people').insert({user_id:userId, name:nome.trim()}).select('id,name').single();
+ if(error){ console.error('Erro ao criar pessoa:', error.message); return null; }
+ extra.people.push(data); return data;
+}
+
+// Cria o parcelamento e, se alguém deve parte dele, um valor a receber por parcela (com o vencimento da fatura de cada uma).
+// Aceita valores totais (total, shareTotal, debtorsTotal) ou por parcela (parcela, shareParcela, debtorsParcela).
+async function criarParcelamento({name, total, parcela, n, atual = 1, startMonth, account, shareTotal = null, shareParcela, debtorsTotal = [], debtorsParcela}){
+ const {data:{session}} = await supabaseClient.auth.getSession(); if(!session){ alert('Faça login para salvar.'); return null; }
+ const valorParcela = parcela ?? round2(total / n);
+ const minha = shareParcela !== undefined ? shareParcela : (shareTotal == null ? null : round2(shareTotal / n));
+ const devedores = debtorsParcela ?? debtorsTotal.map(d => ({name:d.name, amount:round2(d.amount / n)}));
+ const inst = {id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), name, amount:valorParcela, startMonth, endMonth:ymAdd(startMonth, n - 1), account, total:n, current:atual,
+   share: minha != null && minha < valorParcela ? minha : null};
+ try{ await syncInstallmentToSupabase(inst); }
+ catch(error){ console.error('Erro ao salvar parcelamento:', error.message); alert('Não foi possível salvar o parcelamento: ' + error.message); return null; }
+ state.installments.push(inst); saveLocal();
+ if(devedores.length){
+   const rows = [];
+   for(const d of devedores){
+     const pessoa = await garantirPessoa(d.name, session.user.id); if(!pessoa) continue;
+     for(let k = atual - 1; k < n; k++){
+       const venc = ymAdd(startMonth, k);
+       rows.push({id: crypto.randomUUID(), user_id:session.user.id, person_id:pessoa.id, transaction_id:null, installment_id:inst.id,
+         description:`${name} (${k + 1}/${n})`, amount:d.amount, due_date:`${venc}-${String(DIA_VENCIMENTO).padStart(2,'0')}`});
+     }
+   }
+   const {error} = rows.length ? await supabaseClient.from('receivables').insert(rows) : {error:null};
+   if(error){ console.error('Erro ao registrar quem deve:', error.message); alert('O parcelamento foi salvo, mas não foi possível registrar quem deve: ' + error.message); }
+   await carregarRecebiveis();
+ }
+ render(); setStatus('Parcelamento salvo');
+ return inst;
+}
+
+// Dica abaixo do campo "Pagamento" do formulário de transação
+function atualizarHintParcelas(){
+ const n = parseInt($('txForma').value, 10) || 1, v = Number($('valor').value);
+ $('txFormaHint').textContent = n > 1 && v > 0 && $('data').value ? `${n}x de ${money(round2(v / n))}, 1ª na fatura de ${mesCurtoParc(faturaDaData($('data').value))}` : '';
+}
+['txForma', 'valor', 'data'].forEach(id => $(id).addEventListener('input', atualizarHintParcelas));
+$('txForma').addEventListener('change', atualizarHintParcelas);
+
+// "Alguém me deve" no formulário de parcelamento (valores por parcela)
+function atualizarResumoInst(){ resumoDivisao($('instSplitSummary'), Number($('instValue').value) || 0, $('instShare').value === '' ? NaN : Number($('instShare').value), lerDevedores($('instDebtors'))); }
+$('instAddDebtor').addEventListener('click', () => {
+ const v = Number($('instValue').value);
+ if(!(v > 0)){ alert('Informe o valor da parcela antes de dividir.'); $('instValue').focus(); return; }
+ adicionarDevedor($('instDebtors'), $('instShare'), v);
+ const lb = $('instDebtors').lastElementChild.querySelectorAll('label')[1]; if(lb) lb.textContent = 'Deve por parcela (R$)';
+ atualizarResumoInst();
+});
+$('instDebtors').addEventListener('click', e => { const rm = e.target.closest('[data-remove-debtor]'); if(rm){ rm.closest('.debtor-row').remove(); atualizarResumoInst(); } });
+$('installmentForm').addEventListener('input', atualizarResumoInst);
 aplicarConfig(null);
 montarCategorias();
 irPara(location.hash.slice(1));render();renderPending();renderReceivables();renderFixos();renderPagar();
