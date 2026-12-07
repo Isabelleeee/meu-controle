@@ -233,7 +233,7 @@ function renderStats(){
  const compras = state.transactions.filter(t => t.type === 'expense' && t.category !== 'Pagamento' && noCiclo(t.date));
  const meus = compras.reduce((s, t) => s + Number(t.share ?? t.amount), 0);
  const parc = state.installments.filter(i => parcelaNaFatura(i, venc)).reduce((s, i) => s + minhaParteParcela(i), 0);
- const fixosTot = extra.fixos.reduce((s, f) => s + minhaParteFixo(f), 0);
+ const fixosTot = fixosDoCiclo(ini, fim).reduce((s, f) => s + minhaParteFixo(f), 0);
  const pend = extra.captures.filter(c => c.amount != null && noCiclo(dataSP(c.captured_at)));
  $('statExpenses').textContent = money(meus + parc + fixosTot);
  $('statExpensesFoot').textContent = `${fmtCurta(ini)} a ${fmtCurta(fim)}: compras ${money(meus)} + parcelas ${money(parc)}${fixosTot ? ` + assinaturas ${money(fixosTot)}` : ''}` + (pend.length ? `; fora ${pend.length} pendente${pend.length > 1 ? 's' : ''}` : '');
@@ -822,7 +822,7 @@ function renderExtrato(){
    .sort((a,b) => (CONTAS_FORA_DO_CARTAO_MAE.includes(a.account) - CONTAS_FORA_DO_CARTAO_MAE.includes(b.account)) || a.name.localeCompare(b.name));
  const tCompras = round2(lista.reduce((s, t) => s + Number(t.share ?? t.amount), 0));
  const tParcelas = round2(parcelas.reduce((s, i) => s + minhaParteParcela(i), 0));
- const fixosExt = extra.fixos.filter(f => !filtro || nomeContaExtrato(f.account) === filtro);
+ const fixosExt = fixosDoCiclo(ini, fim).filter(f => !filtro || nomeContaExtrato(f.account) === filtro);
  const tFixos = round2(fixosExt.reduce((s, f) => s + minhaParteFixo(f), 0));
  const recPorTx = new Map();
  for(const r of extra.receivables){ if(r.transaction_id){ if(!recPorTx.has(r.transaction_id)) recPorTx.set(r.transaction_id, []); recPorTx.get(r.transaction_id).push(r); } }
@@ -1088,13 +1088,14 @@ marcarMais();
 
 // ===== Configurações por usuário (tabela user_settings) =====
 const CFG_PADRAO = {display_name:'', bank_accounts:['Conta corrente'], salary_daily:null, salary_start:null, vr_mode:'none', vr_daily:null, vr_monthly_estimate:null, vr_account:null,
-  card_label:'Cartão de crédito', card_accounts:[], outside_accounts:[], account_options:[], mom_compensation:false, closing_day:29, closing_month_offset:-1, due_day:10};
+  card_label:'Cartão de crédito', card_accounts:[], outside_accounts:[], account_options:[], invoice_totals:{}, mom_compensation:false, closing_day:29, closing_month_offset:-1, due_day:10};
 let CFG = {...CFG_PADRAO}, cfgCarregada = false;
 const rotuloCartao = () => String(CFG.card_label || 'Cartão').split(' — ')[0];
 
 function aplicarConfig(c){
  CFG = {...CFG_PADRAO, ...(c || {})};
  for(const k of ['card_accounts', 'outside_accounts', 'bank_accounts', 'account_options']) CFG[k] = Array.isArray(CFG[k]) ? CFG[k] : [];
+ CFG.invoice_totals = CFG.invoice_totals && typeof CFG.invoice_totals === 'object' && !Array.isArray(CFG.invoice_totals) ? CFG.invoice_totals : {};
  CARTOES_DA_MAE = CFG.card_accounts; CONTAS_FORA_DO_CARTAO_MAE = CFG.outside_accounts;
  DIA_FECHAMENTO = Number(CFG.closing_day) || 29; DIA_VENCIMENTO = Number(CFG.due_day) || 10;
  DIARIA = CFG.salary_daily != null ? Number(CFG.salary_daily) : null;
@@ -1417,6 +1418,10 @@ document.addEventListener('click', e => {
 
 // ===== Gastos fixos divididos (ex.: assinatura paga por você e dividida com alguém) =====
 const minhaParteFixo = f => Number(f.share ?? f.amount);
+function normTxt(x){ return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); }
+// Gasto fixo já lançado como compra no ciclo (descrição começa com o nome do fixo) não conta duas vezes.
+function fixoLancado(f, ini, fim){ const n = normTxt(f.name); return Boolean(n) && state.transactions.some(t => t.type === 'expense' && t.date >= ini && t.date <= fim && normTxt(t.description).startsWith(n)); }
+function fixosDoCiclo(ini, fim){ return extra.fixos.filter(f => !fixoLancado(f, ini, fim)); }
 const parteDoOutro = f => round2(Number(f.amount) - minhaParteFixo(f));
 const rateioTexto = f => f.debtor_name && parteDoOutro(f) > 0 ? ` — ${safe(f.debtor_name)} paga ${money(parteDoOutro(f))}` : '';
 function validarRateio(r){
@@ -1443,6 +1448,7 @@ async function garantirRateios(){
      const dia = Math.min(f.charge_day || 1, new Date(Number(ym.slice(0,4)), Number(ym.slice(5,7)), 0).getDate());
      const cobranca = `${ym}-${String(dia).padStart(2,'0')}`;
      if(cobranca > hoje) continue;
+     { const c = cicloDaFatura(faturaDaData(cobranca)); if(fixoLancado(f, c.ini, c.fim)) continue; }
      let pessoa = extra.people.find(p => p.name.trim().toLowerCase() === f.debtor_name.trim().toLowerCase());
      if(!pessoa){
        const {data, error} = await supabaseClient.from('people').insert({user_id:session.user.id, name:f.debtor_name.trim()}).select('id,name').single();
@@ -1478,17 +1484,17 @@ function obrigacoesDaFatura(venc){
    if(!grupos.has(k)){ const o = cicloProprio(a), c = o && cicloConta(o, venc); grupos.set(k, {chave:k, titulo:titulo(a), itens:[], ajustes:[], vence: o ? vencimentoConta(o, venc) : vence, ...(o ? {ini:c.ini, fim:c.fim} : {})}); }
    grupos.get(k).itens.push(item);
  };
- for(const t of state.transactions) if(t.type === 'expense' && t.category !== 'Pagamento' && noCicloDe(t.account, t.date) && geraCobranca(t.account)) add(t.account, {tipo:'compra', desc:t.description, valor:Number(t.amount), data:t.date});
- for(const c of extra.captures) if(c.amount != null && noCicloDe(c.card, dataSP(c.captured_at)) && geraCobranca(c.card)) add(c.card, {tipo:'pendente', desc:c.merchant || 'Sem nome', valor:c.amount, data:dataSP(c.captured_at)});
- for(const i of state.installments) if(parcelaNaFatura(i, venc) && geraCobranca(i.account)) add(i.account, {tipo:'parcela', desc:i.name, valor:Number(i.amount), num:numeroParcela(i, venc), fora:CONTAS_FORA_DO_CARTAO_MAE.includes(i.account)});
- for(const f of extra.fixos) if(geraCobranca(f.account)) add(f.account, {tipo:'assinatura', desc:f.name, valor:Number(f.amount)});
+ for(const t of state.transactions) if(t.type === 'expense' && t.category !== 'Pagamento' && noCicloDe(t.account, t.date) && geraCobranca(t.account)) add(t.account, {tipo:'compra', desc:t.description, valor:Number(t.amount), minha:Number(t.share ?? t.amount), data:t.date});
+ for(const c of extra.captures) if(c.amount != null && noCicloDe(c.card, dataSP(c.captured_at)) && geraCobranca(c.card)) add(c.card, {tipo:'pendente', desc:c.merchant || 'Sem nome', valor:c.amount, minha:c.amount, data:dataSP(c.captured_at)});
+ for(const i of state.installments) if(parcelaNaFatura(i, venc) && geraCobranca(i.account)) add(i.account, {tipo:'parcela', desc:i.name, valor:Number(i.amount), minha:minhaParteParcela(i), num:numeroParcela(i, venc), fora:CONTAS_FORA_DO_CARTAO_MAE.includes(i.account)});
+ for(const f of fixosDoCiclo(ini, fim)) if(geraCobranca(f.account)) add(f.account, {tipo:'assinatura', desc:f.name, valor:Number(f.amount), minha:minhaParteFixo(f)});
 
  // Quem usa o cartão da mãe paga tudo para ela: cartão + por fora − VR − o que ela te deve.
  if(CFG.vr_mode === 'offset_mae'){
    const mae = {chave:'mae', titulo:'Mãe', itens:[], ajustes:[], vence};
    for(const k of ['__cartao', ...CONTAS_FORA_DO_CARTAO_MAE.filter(a => a === 'Mãe')]){
      if(!grupos.has(k)) continue;
-     mae.itens.push(...grupos.get(k).itens.map(x => ({...x, origem: k === '__cartao' ? rotuloCartao() : 'por fora'})));
+     mae.itens.push(...grupos.get(k).itens.map(x => ({...x, origem: k === '__cartao' ? rotuloCartao() : 'por fora', noCartao: k === '__cartao'})));
      grupos.delete(k);
    }
    const vrs = state.transactions.filter(t => t.type === 'income' && t.category === 'VR' && t.date >= ini && t.date <= fim);
@@ -1500,6 +1506,10 @@ function obrigacoesDaFatura(venc){
  }
  for(const g of grupos.values()){
    g.bruto = round2(g.itens.reduce((s, x) => s + x.valor, 0));
+   g.cartao = g.chave === 'mae' ? round2(g.itens.filter(x => x.noCartao).reduce((s, x) => s + x.valor, 0)) : g.bruto;
+   g.fora = round2(g.bruto - g.cartao);
+   g.minha = round2(g.itens.reduce((s, x) => s + (x.minha ?? x.valor), 0));
+   g.banco = CFG.invoice_totals[`${venc}|${g.chave}`] ?? null;
    const liquido = round2(g.bruto + g.ajustes.reduce((s, x) => s + x.valor, 0));
    g.total = Math.max(0, liquido); g.sobra = liquido < 0 ? -liquido : 0;
    g.pago = extra.pagamentos.has(`${venc}|${g.chave}`);
@@ -1551,6 +1561,42 @@ function calcularSobra(){
  return {saldo, entradas, linhas:ap.linhas, pagar:ap.total, sobra, dias, porDia: sobra == null ? null : round2(sobra / dias), horizonte};
 }
 
+// Conta da fatura: total do banco − o que não é seu = suas compras; Pix = suas compras + por fora − VR − o que te devem.
+function blocoConferencia(g){
+ const L = (rot, v, cls = '') => `<div class="env-line"><span>${rot}</span><strong class="${cls}">${money(v)}</strong></div>`;
+ let h = '';
+ if(g.banco != null){
+   const dif = round2(g.banco - g.cartao);
+   h += L('Fatura no banco', g.banco)
+     + L(g.chave === 'mae' ? '− Gastos da mãe (diferença)' : (dif >= 0 ? '− Não lançado no painel (diferença)' : '− Lançado a mais no painel (diferença)'), Math.abs(dif), dif < 0 ? 'red' : '');
+ }
+ h += L(g.banco != null ? '= Suas compras no cartão' : 'Suas compras no cartão', g.cartao);
+ if(g.chave === 'mae'){
+   if(g.fora) h += L('+ Por fora (direto para ela)', g.fora);
+   const vr = g.ajustes.filter(a => !a.compensacao).reduce((s, a) => s - a.valor, 0), comp = g.ajustes.filter(a => a.compensacao).reduce((s, a) => s - a.valor, 0);
+   if(vr) h += L('− VR', vr);
+   if(comp) h += L('− O que ela te deve', comp);
+   h += `<div class="env-line"><span><strong>= Pix para a mãe</strong></span><strong>${money(g.total)}</strong></div>`;
+ }
+ h += L('Seu gasto real (sua parte)', g.minha);
+ const chave = `${g.venc}|${g.chave}`;
+ h += `<div class="inline-edit"><input type="number" step="0.01" min="0" value="${g.banco != null ? g.banco.toFixed(2) : ''}" placeholder="Total da fatura no banco" data-banco-input="${safe(chave)}" aria-label="Total da fatura no banco"><button type="button" class="secondary" data-save-banco="${safe(chave)}">${g.banco != null ? 'Atualizar' : 'Conferir'}</button></div>`;
+ return `<div style="margin:6px 0">${h}</div>`;
+}
+async function salvarTotalBanco(chave, valor){
+ const novo = {...CFG.invoice_totals};
+ if(Number.isFinite(valor) && valor > 0) novo[chave] = round2(valor); else delete novo[chave];
+ const {data:{session}} = await supabaseClient.auth.getSession(); if(!session) return;
+ const {error} = await supabaseClient.from('user_settings').update({invoice_totals:novo}).eq('user_id', session.user.id);
+ if(error){ console.error('Erro ao salvar total da fatura:', error.message); alert('Não foi possível salvar: ' + error.message); return; }
+ aplicarConfig({...CFG, invoice_totals:novo}); render(); setStatus('Total da fatura salvo');
+}
+document.addEventListener('click', e => {
+ const b = e.target.closest('[data-save-banco]'); if(!b) return;
+ const inp = [...document.querySelectorAll('[data-banco-input]')].find(i => i.dataset.bancoInput === b.dataset.saveBanco);
+ void salvarTotalBanco(b.dataset.saveBanco, inp && inp.value !== '' ? Number(inp.value) : NaN);
+});
+
 function renderPagamentos(){
  if(!$('pagBody')) return;
  const ap = aPagar();
@@ -1568,6 +1614,7 @@ function renderPagamentos(){
      html += `<div class="receivable-group">
        <div class="receivable-head"><div><strong>${safe(g.titulo)}</strong><div class="stat-foot">${g.pago ? 'Pago' : `Vence ${fmtCurta(g.vence)}`}${g.ini ? ` — compras de ${fmtCurta(g.ini)} a ${fmtCurta(g.fim)}` : ''}${g.sobra ? ` — o VR cobre tudo e sobra ${money(g.sobra)}` : ''}</div></div>
          <div style="display:flex;align-items:center;gap:10px"><span class="receivable-sum ${g.pago ? 'green' : 'red'}">${money(g.total)}</span>${g.pago ? `<button type="button" class="secondary" data-desfazer-pg="${venc}|${safe(g.chave)}">Desfazer</button>` : `<button type="button" class="secondary" data-pagar="${venc}|${safe(g.chave)}">Paguei</button>`}</div></div>
+       ${blocoConferencia(g)}
        ${g.ajustes.some(a => a.compensacao) ? `<div class="env-note" style="margin:4px 0 2px">O que ela te deve (já descontado):</div>${g.ajustes.filter(a => a.compensacao).map(a => `<div class="invoice-row"><div class="desc"><div>${safe(a.desc.replace('Mãe te deve: ', ''))}</div><span class="meta">${a.data ? fmtCurta(a.data) : ''}</span></div><div class="val green">− ${money(-a.valor)}<button type="button" class="icon-btn" data-cancel-rec="${safe(a.ids[0])}" aria-label="Excluir">✕</button></div></div>`).join('')}` : ''}
        <details><summary class="link-btn" style="display:inline-block">Ver ${g.itens.length} ${g.itens.length === 1 ? 'item' : 'itens'}</summary>${ordenados.map(linha).join('')}
          ${g.ajustes.map(a => `<div class="invoice-row"><div class="desc"><div>${safe(a.desc)}</div></div><div class="val green">− ${money(-a.valor)}</div></div>`).join('')}
