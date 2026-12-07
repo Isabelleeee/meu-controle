@@ -136,7 +136,7 @@
       <form id="installmentForm" class="form-grid"><div class="field"><label for="instName">Descrição</label><input id="instName" required maxlength="100" placeholder="Ex.: notebook"></div><div class="field"><label for="instValue">Valor da parcela (R$)</label><input id="instValue" type="number" min="0.01" step="0.01" required placeholder="0,00"></div><div class="field"><label for="instCurrent">Parcela na fatura aberta</label><input id="instCurrent" type="number" min="1" step="1" required value="1"></div><div class="field"><label for="instTotal">Total de parcelas</label><input id="instTotal" type="number" min="1" step="1" required placeholder="Ex.: 12"></div><div class="field"><label for="instAccount">Onde é cobrado</label><select id="instAccount"><option value="Cartão da mãe">Cartão da mãe</option><option value="Mãe">Por fora (direto para a mãe)</option><option value="Nubank">Nubank</option><option value="Outro">Outro</option></select></div><div class="field"><label for="instShare">Sua parte por parcela (opcional)</label><input id="instShare" type="number" min="0" step="0.01" placeholder="Se dividir"></div><div class="tx-split"><div class="debtors" id="instDebtors"></div><div class="capture-foot"><button type="button" class="secondary" id="instAddDebtor">+ Alguém me deve</button><span class="capture-summary" id="instSplitSummary"></span></div></div><div class="form-actions"><button type="submit">Salvar parcelamento</button></div></form>
       <p class="form-msg" id="instMsg" role="status"></p>
     </section>
-    <section class="card lower invoice" id="fatura" data-pages="painel fatura">
+    <section class="card lower invoice" id="fatura" data-pages="fatura">
       <div class="invoice-head"><div><div class="invoice-kicker">Tudo o que você gastou — cartões, Pix, débito e dinheiro</div><h2 id="extratoTitulo">Fatura</h2><p class="stat-foot" id="extratoCiclo"></p></div><div class="invoice-nav"><select id="extratoConta" aria-label="Filtrar por conta" style="width:auto"></select><button type="button" class="secondary" id="extratoPrev" aria-label="Período anterior">‹</button><button type="button" class="secondary" id="extratoNext" aria-label="Próximo período">›</button></div></div>
       <div id="extratoBody"></div>
     </section>
@@ -428,29 +428,43 @@ async function descartarCaptura(item, btn){
  setStatus('Compra descartada');
 }
 
+const faturaDoRecebivel = r => faturaDaData(dataDoRecebivel(r));
 function renderReceivables(){
  // O que a mãe deve não aparece aqui: é compensado direto no Pix da fatura.
  const list = $('receivableList'), todos = extra.receivables.filter(r => !(CFG.mom_compensation && ehMae(r.personName)));
- const open = todos.filter(r => !ehFuturo(r)), futuros = todos.filter(ehFuturo);
- $('emptyReceivables').classList.toggle('hidden', open.length > 0);
- $('receivableTotal').textContent = money(open.reduce((s,r) => s + r.amount, 0));
- const groups = new Map();
- for(const r of open){
-   if(!groups.has(r.person_id)) groups.set(r.person_id, {name:r.personName, items:[], total:0, fut:futuros.filter(f => f.person_id === r.person_id)});
-   const g = groups.get(r.person_id); g.items.push(r); g.total += r.amount;
- }
- list.innerHTML = [...groups.values()].sort((a,b) => b.total - a.total).map(g => `
-   <div class="receivable-group">
-     <div class="receivable-head"><div><strong>${safe(g.name)}</strong><div class="stat-foot">${g.items.length} ${g.items.length === 1 ? 'valor em aberto' : 'valores em aberto'}</div></div><div style="display:flex;align-items:center;gap:10px"><span class="receivable-sum green">${money(g.total)}</span><button type="button" class="secondary" data-paid="${g.items.map(i => safe(i.id)).join(',')}">Recebi tudo</button></div></div>
-     <div class="table-wrap"><table><tbody>${g.items.map(i => `<tr><td>${safe(i.description)}</td><td>${i.due_date ? 'vence ' + fmtCurta(String(i.due_date).slice(0,10)) : fmtDate(i.created_at)}</td><td><strong>${money(i.amount)}</strong></td><td style="text-align:right;white-space:nowrap"><button type="button" class="secondary" data-paid="${safe(i.id)}">Recebi</button><button type="button" class="icon-btn" data-cancel-rec="${safe(i.id)}" aria-label="Excluir">✕</button></td></tr>`).join('')}</tbody></table></div>
-     ${g.fut.length ? `<div class="env-note">+ ${g.fut.length} ${g.fut.length === 1 ? 'parcela futura' : 'parcelas futuras'} (${money(g.fut.reduce((s, f) => s + f.amount, 0))}), que aparecem aqui quando a fatura delas abrir.</div>` : ''}
-   </div>`).join('') + (futuros.some(f => !open.some(o => o.person_id === f.person_id)) ? `<div class="env-note">Parcelas futuras de quem não deve nada agora: ${money(futuros.filter(f => !open.some(o => o.person_id === f.person_id)).reduce((s, f) => s + f.amount, 0))}.</div>` : '');
+ const aberta = faturaAberta();
+ const atuais = todos.filter(r => faturaDoRecebivel(r) <= aberta);
+ $('emptyReceivables').classList.toggle('hidden', todos.length > 0);
+ $('receivableTotal').textContent = money(atuais.reduce((s, r) => s + r.amount, 0));
+ const porFatura = new Map();
+ for(const r of todos){ const v = faturaDoRecebivel(r); if(!porFatura.has(v)) porFatura.set(v, []); porFatura.get(v).push(r); }
+ const soma = arr => round2(arr.reduce((s, r) => s + r.amount, 0));
+ const blocoFatura = (venc, itens) => {
+   const pessoas = new Map();
+   for(const r of itens){ if(!pessoas.has(r.person_id)) pessoas.set(r.person_id, {name:r.personName, items:[]}); pessoas.get(r.person_id).items.push(r); }
+   const situacao = venc < aberta ? 'fechada' : venc === aberta ? 'aberta' : 'futura';
+   return `<div class="receivable-group">
+     <div class="receivable-head"><div><strong>Fatura de ${nomeMesLongo(venc)}</strong><div class="stat-foot">${situacao} — vence ${fmtCurta(`${venc}-${String(DIA_VENCIMENTO).padStart(2,'0')}`)} — ${pessoas.size} ${pessoas.size === 1 ? 'pessoa' : 'pessoas'}</div></div><div style="display:flex;align-items:center;gap:10px"><span class="receivable-sum green">${money(soma(itens))}</span><button type="button" class="secondary" data-paid="${itens.map(i => safe(i.id)).join(',')}">Recebi tudo</button></div></div>
+     ${[...pessoas.values()].sort((x, y) => soma(y.items) - soma(x.items)).map(p => `
+       <div class="env-line" style="margin-top:8px"><span><strong>${safe(p.name)}</strong></span><span style="display:flex;align-items:center;gap:8px"><strong>${money(soma(p.items))}</strong>${pessoas.size > 1 ? `<button type="button" class="link-btn" data-paid="${p.items.map(i => safe(i.id)).join(',')}">Recebi</button>` : ''}</span></div>
+       <div class="table-wrap"><table><tbody>${p.items.map(i => `<tr><td>${safe(i.description)}</td><td>${i.installment_id ? 'parcela' : fmtCurta(dataDoRecebivel(i))}</td><td><strong>${money(i.amount)}</strong></td><td style="text-align:right;white-space:nowrap"><button type="button" class="secondary" data-paid="${safe(i.id)}">Recebi</button><button type="button" class="icon-btn" data-cancel-rec="${safe(i.id)}" aria-label="Excluir">✕</button></td></tr>`).join('')}</tbody></table></div>`).join('')}
+   </div>`;
+ };
+ const ordem = [...porFatura.keys()].sort();
+ const agora = ordem.filter(v => v <= aberta), depois = ordem.filter(v => v > aberta);
+ // Resumo por pessoa (todas as faturas).
+ const resumo = new Map();
+ for(const r of todos){ if(!resumo.has(r.person_id)) resumo.set(r.person_id, {name:r.personName, agora:0, depois:0}); const g = resumo.get(r.person_id); if(faturaDoRecebivel(r) <= aberta) g.agora += r.amount; else g.depois += r.amount; }
+ const resumoHtml = resumo.size ? `<div class="receivable-group"><div class="receivable-head"><div><strong>Por pessoa</strong><div class="stat-foot">até a fatura aberta / próximas faturas</div></div></div>${[...resumo.values()].sort((x, y) => (y.agora + y.depois) - (x.agora + x.depois)).map(g => `<div class="env-line"><span>${safe(g.name)}</span><strong>${money(g.agora)}${g.depois ? ` <span class="stat-foot">+ ${money(g.depois)}</span>` : ''}</strong></div>`).join('')}</div>` : '';
+ list.innerHTML = resumoHtml + agora.map(v => blocoFatura(v, porFatura.get(v))).join('')
+   + (depois.length ? `<details><summary class="link-btn" style="display:inline-block;margin-top:10px">Próximas faturas (${money(soma(depois.flatMap(v => porFatura.get(v))))})</summary>${depois.map(v => blocoFatura(v, porFatura.get(v))).join('')}</details>` : '');
 }
 
 async function marcarRecebido(ids, btn){
  const itens = extra.receivables.filter(r => ids.includes(r.id));
  const total = itens.reduce((s,r) => s + r.amount, 0);
- if(!confirm(`Marcar ${money(total)} de ${itens[0]?.personName || 'esta pessoa'} como recebido?`)) return;
+ const nomes = [...new Set(itens.map(i => i.personName))];
+ if(!confirm(`Marcar ${money(total)} de ${nomes.length === 1 ? nomes[0] : nomes.length + ' pessoas'} como recebido?`)) return;
  btn.disabled = true;
  const {error} = await supabaseClient.from('receivables').update({status:'paid', paid_at:new Date().toISOString()}).in('id', ids);
  if(error){ console.error('Erro ao marcar como recebido:', error.message); alert('Não foi possível atualizar: ' + error.message); btn.disabled = false; return; }
@@ -514,6 +528,16 @@ function fechamentoPadrao(venc){
 // Data informada (tabela card_closings) tem prioridade sobre o padrão.
 const fechamentoDaFatura = venc => extra.closings[venc] || fechamentoPadrao(venc);
 function faturaAberta(){ const hoje = localDate(today); let venc = currentMonth; for(let i = 0; i < 4 && fechamentoDaFatura(venc) < hoje; i++) venc = ymAdd(venc, 1); return venc; }
+// Cartão com fechamento/vencimento próprios; sem isso, usa o ciclo principal.
+const cicloProprio = a => { const o = opcaoConta(a); return o && !o.bank && o.closing_day && o.due_day && !CARTOES_DA_MAE.includes(o.v) && !(o.aliases || []).some(x => CARTOES_DA_MAE.includes(x)) ? o : null; };
+function fechamentoConta(o, venc){
+ const ym = ymAdd(venc, Number(o.closing_day) < Number(o.due_day) ? 0 : -1), [y,m] = ym.split('-').map(Number);
+ const d = new Date(y, m - 1, Math.min(Number(o.closing_day), new Date(y, m, 0).getDate()), 12);
+ if(d.getDay() === 0) d.setDate(d.getDate() - 1);
+ return localDate(d);
+}
+const cicloConta = (o, venc) => ({ini: diaSeguinte(fechamentoConta(o, ymAdd(venc, -1))), fim: fechamentoConta(o, venc)});
+const vencimentoConta = (o, venc) => `${venc}-${String(o.due_day).padStart(2,'0')}`;
 function cicloDaFatura(venc){ return {ini: diaSeguinte(fechamentoDaFatura(ymAdd(venc, -1))), fim: fechamentoDaFatura(venc)}; }
 const dataSP = iso => new Date(iso).toLocaleDateString('en-CA', {timeZone:'America/Sao_Paulo'});
 const fmtCurta = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit'});
@@ -556,7 +580,7 @@ window.addEventListener('hashchange', () => irPara(location.hash.slice(1)));
 function abrirLancamento(aba, preset){
  if(preset){
    if(preset.tipo){ $('tipo').value = preset.tipo; montarCategorias(); }
-   for(const [id, v] of Object.entries(preset)) if(id !== 'tipo') $(id).value = v;
+   for(const [id, v] of Object.entries(preset)) if(id !== 'tipo'){ garantirOpcao($(id), v); $(id).value = v; }
  }
  if(location.hash !== '#lancar') location.hash = 'lancar'; else irPara('lancar');
  const alvo = aba === 'inst' ? $('instName') : (preset?.valor === '' ? $('valor') : $('descricao'));
@@ -776,7 +800,9 @@ $('transactionForm').addEventListener('submit', async e => {
 
 // ===== Extrato (todas as contas, por período da fatura) =====
 let extratoOffset = 0, extratoSplitAberto = null;
-const nomeContaExtrato = a => CARTOES_DA_MAE.includes(a) ? rotuloCartao() : CONTAS_FORA_DO_CARTAO_MAE.includes(a) ? (a === 'Mãe' ? 'Por fora (mãe)' : `Por fora (${a})`) : a && a === CFG.vr_account ? `${a} (VR)` : (a || 'Sem conta');
+// Conta configurada em user_settings.account_options: {v, l, bank, aliases, closing_day, due_day}.
+const opcaoConta = a => a ? (CFG.account_options || []).find(o => o.v === a || (o.aliases || []).includes(a)) : null;
+const nomeContaExtrato = a => opcaoConta(a)?.l || (CARTOES_DA_MAE.includes(a) ? rotuloCartao() : CONTAS_FORA_DO_CARTAO_MAE.includes(a) ? (a === 'Mãe' ? 'Por fora (mãe)' : `Por fora (${a})`) : a && a === CFG.vr_account ? `${a} (VR)` : (a || 'Sem conta'));
 
 function renderExtrato(){
  if(!$('extratoBody')) return;
@@ -933,6 +959,7 @@ function renderOrcamento(){
    const vrValor = vrs.length ? vrs.reduce((s, t) => s + Number(t.amount), 0) : VR_ESTIMADO;
    vr = calcularEnvelope({orcamento:vrValor, filtro:t => t.category === CAT_VR, ini, fim, soUteis:true});
    cardVR = cardEnvelope({titulo:'VR — alimentação', env:vr, unidade:'dia útil',
+     edit: `<div class="inline-edit"><input type="number" step="0.01" min="0" value="${round2(vrValor).toFixed(2)}" data-vr-valor aria-label="Valor do VR"><button type="button" class="secondary" data-save-vr-valor>${vrs.length ? 'Salvar VR do ciclo' : 'Salvar estimativa'}</button></div>`,
      rodape: `${vrs.length ? 'VR registrado no ciclo.' : `Valor estimado (${money(VR_ESTIMADO)}): registre o VR quando cair.`} ${vr.restante > 0 ? `O que sobrar abate o que você passa para a sua mãe.` : ''}`});
  } else if(CFG.vr_mode === 'card_balance'){
    vr = envelopeVRCartao(); cardVR = cardVRCartao(vr);
@@ -1061,13 +1088,13 @@ marcarMais();
 
 // ===== Configurações por usuário (tabela user_settings) =====
 const CFG_PADRAO = {display_name:'', bank_accounts:['Conta corrente'], salary_daily:null, salary_start:null, vr_mode:'none', vr_daily:null, vr_monthly_estimate:null, vr_account:null,
-  card_label:'Cartão de crédito', card_accounts:[], outside_accounts:[], mom_compensation:false, closing_day:29, closing_month_offset:-1, due_day:10};
+  card_label:'Cartão de crédito', card_accounts:[], outside_accounts:[], account_options:[], mom_compensation:false, closing_day:29, closing_month_offset:-1, due_day:10};
 let CFG = {...CFG_PADRAO}, cfgCarregada = false;
 const rotuloCartao = () => String(CFG.card_label || 'Cartão').split(' — ')[0];
 
 function aplicarConfig(c){
  CFG = {...CFG_PADRAO, ...(c || {})};
- for(const k of ['card_accounts', 'outside_accounts', 'bank_accounts']) CFG[k] = Array.isArray(CFG[k]) ? CFG[k] : [];
+ for(const k of ['card_accounts', 'outside_accounts', 'bank_accounts', 'account_options']) CFG[k] = Array.isArray(CFG[k]) ? CFG[k] : [];
  CARTOES_DA_MAE = CFG.card_accounts; CONTAS_FORA_DO_CARTAO_MAE = CFG.outside_accounts;
  DIA_FECHAMENTO = Number(CFG.closing_day) || 29; DIA_VENCIMENTO = Number(CFG.due_day) || 10;
  DIARIA = CFG.salary_daily != null ? Number(CFG.salary_daily) : null;
@@ -1084,20 +1111,34 @@ async function carregarConfig(){
 }
 
 // Opções de conta nos formulários, a partir da configuração.
+function opcoesDeConta(){
+ const ops = CFG.account_options.map(o => ({v:o.v, l:o.l || o.v, bank:Boolean(o.bank)}));
+ if(CFG.vr_mode === 'card_balance' && CFG.vr_account && !ops.some(o => o.v === CFG.vr_account)) ops.push({v:CFG.vr_account, l:`${CFG.vr_account} (VR)`, bank:true});
+ return ops;
+}
 function montarSelects(){
- const cartao = CFG.card_accounts[0];
- const base = [{v:'', l:'Selecione…'}, {v:CONTA_PRINCIPAL, l:CONTA_PRINCIPAL}];
- if(cartao) base.push({v:cartao, l:CFG.card_label || cartao});
- if(CFG.vr_account) base.push({v:CFG.vr_account, l:`${CFG.vr_account} (VR)`});
- for(const o of ['Bradesco', 'Itaú', 'Nubank', 'Dinheiro', 'Outro']) if(!base.some(b => b.v === o)) base.push({v:o, l:o});
+ const cartao = CFG.card_accounts[0], comOpcoes = CFG.account_options.length > 0;
+ let base;
+ if(comOpcoes) base = [{v:'', l:'Selecione…'}, ...opcoesDeConta()];
+ else {
+   base = [{v:'', l:'Selecione…'}, {v:CONTA_PRINCIPAL, l:CONTA_PRINCIPAL}];
+   if(cartao) base.push({v:cartao, l:CFG.card_label || cartao});
+   if(CFG.vr_account) base.push({v:CFG.vr_account, l:`${CFG.vr_account} (VR)`});
+   for(const o of ['Bradesco', 'Itaú', 'Nubank', 'Dinheiro', 'Outro']) if(!base.some(b => b.v === o)) base.push({v:o, l:o});
+ }
  const opt = arr => arr.map(o => o.v === '' ? `<option value="" disabled selected>${safe(o.l)}</option>` : `<option value="${safe(o.v)}">${safe(o.l)}</option>`).join('');
  const atual = $('cartao').value; $('cartao').innerHTML = opt(base); if(base.some(b => b.v === atual)) $('cartao').value = atual;
  $('fixAccount').innerHTML = opt(base.filter(b => b.v));
  const inst = [];
- if(cartao) inst.push({v:cartao, l:rotuloCartao()});
+ if(comOpcoes) for(const o of opcoesDeConta()) if(!o.bank) inst.push(o);
+ if(cartao && !inst.some(b => b.v === cartao || opcaoConta(cartao)?.v === b.v)) inst.unshift({v:cartao, l:rotuloCartao()});
  for(const a of CFG.outside_accounts) inst.push({v:a, l:a === 'Mãe' ? 'Por fora (direto para a mãe)' : `Por fora (${a})`});
- for(const o of ['Outro cartão', 'Nubank', 'Outro']) if(!inst.some(b => b.v === o)) inst.push({v:o, l:o});
+ if(!comOpcoes) for(const o of ['Outro cartão', 'Nubank', 'Outro']) if(!inst.some(b => b.v === o)) inst.push({v:o, l:o});
  $('instAccount').innerHTML = opt(inst);
+}
+// Garante que um <select> tenha a opção (conta antiga fora da lista atual).
+function garantirOpcao(el, v){
+ if(el && el.tagName === 'SELECT' && v && ![...el.options].some(o => o.value === v)) el.insertAdjacentHTML('beforeend', `<option value="${safe(v)}">${safe(nomeContaExtrato(v))}</option>`);
 }
 
 // ===== VR em cartão com saldo (Ticket etc.) =====
@@ -1131,9 +1172,40 @@ function cardVRCartao(env){
    <div class="env-line"><span>Próximo crédito (${fmtCurta(env.prox)})</span><strong>${money(env.creditoPrevisto)}</strong></div>
    <div class="env-line"><span>${env.dias} ${env.dias === 1 ? 'dia útil' : 'dias úteis'} até lá${env.hojeConta ? ', contando hoje' : ''}</span><strong>${env.hojeConta && env.limiteProximos != null ? money(env.limiteProximos) + ' /dia depois de hoje' : ''}</strong></div>
    <div class="env-note">Consome só as compras lançadas na conta "${safe(conta)}". A sobra acumula para o mês seguinte.</div>
+   <div class="inline-edit"><input type="number" step="0.01" min="0" value="${round2(env.creditoPrevisto).toFixed(2)}" data-vr-valor aria-label="Valor do próximo crédito"><button type="button" class="secondary" data-save-vr-valor>Salvar próximo crédito</button></div>
    ${editar(env.restante.toFixed(2), 'Atualizar saldo')}</article>`;
 }
+// Valor do VR: ajusta o lançamento do VR (se existir) ou a configuração (estimativa / valor por dia útil).
+async function salvarValorVR(valor){
+ if(!(valor >= 0)){ alert('Informe um valor válido para o VR.'); return; }
+ valor = round2(valor);
+ let alvo = null, resto = 0, cfgPatch = null;
+ if(CFG.vr_mode === 'offset_mae'){
+   const {ini, fim} = cicloDaFatura(faturaAberta());
+   const vrs = state.transactions.filter(t => t.type === 'income' && t.category === 'VR' && t.date >= ini && t.date <= fim).sort((a, b) => a.date.localeCompare(b.date));
+   if(vrs.length){ alvo = vrs[vrs.length - 1]; resto = round2(vrs.slice(0, -1).reduce((s, t) => s + Number(t.amount), 0)); }
+   else cfgPatch = {vr_monthly_estimate:valor};
+ } else if(CFG.vr_mode === 'card_balance'){
+   const env = envelopeVRCartao(), ym = (env?.prox || ultimoDiaUtil(currentMonth)).slice(0,7);
+   alvo = vrDoMes(ym) || null;
+   if(!alvo){ const d = diasUteis(ym); if(!d){ alert('Mês sem dias úteis.'); return; } cfgPatch = {vr_daily:round2(valor / d)}; }
+ } else return;
+ if(alvo){
+   const novo = round2(valor - resto);
+   if(novo < 0){ alert(`Já há ${money(resto)} de VR lançado neste ciclo. Ajuste em Lançamentos.`); return; }
+   const {error} = await supabaseClient.from('transactions').update({amount:novo}).eq('id', alvo.id);
+   if(error){ console.error('Erro ao ajustar VR:', error.message); alert('Não foi possível ajustar o VR: ' + error.message); return; }
+   alvo.amount = novo;
+ } else {
+   const {data:{session}} = await supabaseClient.auth.getSession(); if(!session) return;
+   const {error} = await supabaseClient.from('user_settings').update(cfgPatch).eq('user_id', session.user.id);
+   if(error){ console.error('Erro ao salvar VR:', error.message); alert('Não foi possível salvar o VR: ' + error.message); return; }
+   aplicarConfig({...CFG, ...cfgPatch});
+ }
+ saveLocal(); render(); setStatus('VR atualizado');
+}
 $('orcBody').addEventListener('click', e => {
+ if(e.target.closest('[data-save-vr-valor]')){ const inp = $('orcBody').querySelector('[data-vr-valor]'); void salvarValorVR(inp.value === '' ? NaN : Number(inp.value)); return; }
  if(!e.target.closest('[data-save-vr-saldo]')) return;
  const inp = $('orcBody').querySelector('[data-vr-saldo]');
  void salvarSaldo(inp.value === '' ? NaN : Number(inp.value), CFG.vr_account);
@@ -1389,19 +1461,25 @@ async function garantirRateios(){
 }
 
 // ===== Contas a pagar por pessoa/cartão, sobra e assinaturas =====
-const ehBanco = a => a === CONTA_PRINCIPAL || (CFG.bank_accounts || []).includes(a);
+const ehBanco = a => { const o = opcaoConta(a); return o ? Boolean(o.bank) : a === CONTA_PRINCIPAL || (CFG.bank_accounts || []).includes(a); };
 // Contas que viram cobrança a pagar: cartão principal, "por fora" e outros cartões (Nubank etc.).
 const geraCobranca = a => CARTOES_DA_MAE.includes(a) || CONTAS_FORA_DO_CARTAO_MAE.includes(a) || !(!a || ehBanco(a) || a === 'Dinheiro' || a === 'Outro' || a === CFG.vr_account);
 
 function obrigacoesDaFatura(venc){
- const {ini, fim} = cicloDaFatura(venc), noCiclo = d => d >= ini && d <= fim;
+ const {ini, fim} = cicloDaFatura(venc);
  const vence = `${venc}-${String(DIA_VENCIMENTO).padStart(2,'0')}`;
  const grupos = new Map();
- const chave = a => CARTOES_DA_MAE.includes(a) ? '__cartao' : a;
- const titulo = a => CARTOES_DA_MAE.includes(a) ? (CFG.card_label || 'Cartão') : nomeContaExtrato(a);
- const add = (a, item) => { const k = chave(a); if(!grupos.has(k)) grupos.set(k, {chave:k, titulo:titulo(a), itens:[], ajustes:[], vence}); grupos.get(k).itens.push(item); };
- for(const t of state.transactions) if(t.type === 'expense' && t.category !== 'Pagamento' && noCiclo(t.date) && geraCobranca(t.account)) add(t.account, {tipo:'compra', desc:t.description, valor:Number(t.amount), data:t.date});
- for(const c of extra.captures) if(c.amount != null && noCiclo(dataSP(c.captured_at)) && geraCobranca(c.card)) add(c.card, {tipo:'pendente', desc:c.merchant || 'Sem nome', valor:c.amount, data:dataSP(c.captured_at)});
+ const ehDoCartao = a => CARTOES_DA_MAE.includes(a) || (opcaoConta(a) && CARTOES_DA_MAE.includes(opcaoConta(a).v));
+ const chave = a => ehDoCartao(a) ? '__cartao' : (opcaoConta(a)?.v || a);
+ const titulo = a => ehDoCartao(a) ? (CFG.card_label || 'Cartão') : nomeContaExtrato(a);
+ const noCicloDe = (a, d) => { const o = cicloProprio(a); if(!o) return d >= ini && d <= fim; const c = cicloConta(o, venc); return d >= c.ini && d <= c.fim; };
+ const add = (a, item) => {
+   const k = chave(a);
+   if(!grupos.has(k)){ const o = cicloProprio(a), c = o && cicloConta(o, venc); grupos.set(k, {chave:k, titulo:titulo(a), itens:[], ajustes:[], vence: o ? vencimentoConta(o, venc) : vence, ...(o ? {ini:c.ini, fim:c.fim} : {})}); }
+   grupos.get(k).itens.push(item);
+ };
+ for(const t of state.transactions) if(t.type === 'expense' && t.category !== 'Pagamento' && noCicloDe(t.account, t.date) && geraCobranca(t.account)) add(t.account, {tipo:'compra', desc:t.description, valor:Number(t.amount), data:t.date});
+ for(const c of extra.captures) if(c.amount != null && noCicloDe(c.card, dataSP(c.captured_at)) && geraCobranca(c.card)) add(c.card, {tipo:'pendente', desc:c.merchant || 'Sem nome', valor:c.amount, data:dataSP(c.captured_at)});
  for(const i of state.installments) if(parcelaNaFatura(i, venc) && geraCobranca(i.account)) add(i.account, {tipo:'parcela', desc:i.name, valor:Number(i.amount), num:numeroParcela(i, venc), fora:CONTAS_FORA_DO_CARTAO_MAE.includes(i.account)});
  for(const f of extra.fixos) if(geraCobranca(f.account)) add(f.account, {tipo:'assinatura', desc:f.name, valor:Number(f.amount)});
 
@@ -1413,7 +1491,7 @@ function obrigacoesDaFatura(venc){
      mae.itens.push(...grupos.get(k).itens.map(x => ({...x, origem: k === '__cartao' ? rotuloCartao() : 'por fora'})));
      grupos.delete(k);
    }
-   const vrs = state.transactions.filter(t => t.type === 'income' && t.category === 'VR' && noCiclo(t.date));
+   const vrs = state.transactions.filter(t => t.type === 'income' && t.category === 'VR' && t.date >= ini && t.date <= fim);
    const tVR = vrs.length ? vrs.reduce((s, t) => s + Number(t.amount), 0) : VR_ESTIMADO;
    if(tVR) mae.ajustes.push({desc: vrs.length ? 'VR do ciclo' : `VR estimado (registre quando cair)`, valor:-tVR, vrEstimado:!vrs.length});
    const recs = CFG.mom_compensation ? extra.receivables.filter(r => ehMae(r.personName) && dataDoRecebivel(r) <= fim) : [];
@@ -1432,7 +1510,13 @@ function obrigacoesDaFatura(venc){
 // Faturas que ainda não venceram: a aberta e, se for o caso, a fechada que vence nos próximos dias.
 function faturasEmAberto(){
  const v0 = faturaAberta(), prev = ymAdd(v0, -1), hoje = localDate(today);
- return hoje <= `${prev}-${String(DIA_VENCIMENTO).padStart(2,'0')}` ? [prev, v0] : [v0];
+ const dia = Math.max(DIA_VENCIMENTO, ...CFG.account_options.filter(o => o.due_day && !o.bank).map(o => Number(o.due_day)));
+ return hoje <= `${prev}-${String(dia).padStart(2,'0')}` ? [prev, v0] : [v0];
+}
+// Grupos que ainda vencem (hoje inclusive).
+function gruposAbertos(venc){
+ const hoje = localDate(today);
+ return obrigacoesDaFatura(venc).filter(g => g.vence >= hoje);
 }
 function dividasPorCredor(){
  const m = new Map();
@@ -1445,7 +1529,7 @@ function dividasPorCredor(){
 }
 function aPagar(){
  const linhas = [];
- for(const venc of faturasEmAberto()) for(const g of obrigacoesDaFatura(venc)) if(!g.pago && g.total > 0) linhas.push({titulo:g.titulo, valor:g.total, vence:g.vence});
+ for(const venc of faturasEmAberto()) for(const g of gruposAbertos(venc)) if(!g.pago && g.total > 0) linhas.push({titulo:g.titulo, valor:g.total, vence:g.vence});
  for(const d of dividasPorCredor()) linhas.push({titulo:d.titulo, valor:d.valor, vence:d.vence, divida:true});
  // Junta a mesma pessoa/cartão em faturas diferentes.
  const junto = new Map();
@@ -1473,7 +1557,7 @@ function renderPagamentos(){
  $('pagTotal').textContent = money(ap.total);
  let html = '';
  for(const venc of faturasEmAberto()){
-   const grupos = obrigacoesDaFatura(venc);
+   const grupos = gruposAbertos(venc);
    if(!grupos.length) continue;
    const {ini, fim} = cicloDaFatura(venc), fechada = localDate(today) > fim;
    html += `<h3 style="font-size:14px;margin:18px 0 6px">Fatura de ${nomeMesLongo(venc)} — ${fechada ? 'fechada' : 'aberta'}, compras de ${fmtCurta(ini)} a ${fmtCurta(fim)}</h3>`;
@@ -1482,7 +1566,7 @@ function renderPagamentos(){
      const ordenados = [...g.itens].sort((a, b) => (b.data || '').localeCompare(a.data || ''));
      const vrEst = g.ajustes.some(a => a.vrEstimado);
      html += `<div class="receivable-group">
-       <div class="receivable-head"><div><strong>${safe(g.titulo)}</strong><div class="stat-foot">${g.pago ? 'Pago' : `Vence ${fmtCurta(g.vence)}`}${g.sobra ? ` — o VR cobre tudo e sobra ${money(g.sobra)}` : ''}</div></div>
+       <div class="receivable-head"><div><strong>${safe(g.titulo)}</strong><div class="stat-foot">${g.pago ? 'Pago' : `Vence ${fmtCurta(g.vence)}`}${g.ini ? ` — compras de ${fmtCurta(g.ini)} a ${fmtCurta(g.fim)}` : ''}${g.sobra ? ` — o VR cobre tudo e sobra ${money(g.sobra)}` : ''}</div></div>
          <div style="display:flex;align-items:center;gap:10px"><span class="receivable-sum ${g.pago ? 'green' : 'red'}">${money(g.total)}</span>${g.pago ? `<button type="button" class="secondary" data-desfazer-pg="${venc}|${safe(g.chave)}">Desfazer</button>` : `<button type="button" class="secondary" data-pagar="${venc}|${safe(g.chave)}">Paguei</button>`}</div></div>
        ${g.ajustes.some(a => a.compensacao) ? `<div class="env-note" style="margin:4px 0 2px">O que ela te deve (já descontado):</div>${g.ajustes.filter(a => a.compensacao).map(a => `<div class="invoice-row"><div class="desc"><div>${safe(a.desc.replace('Mãe te deve: ', ''))}</div><span class="meta">${a.data ? fmtCurta(a.data) : ''}</span></div><div class="val green">− ${money(-a.valor)}<button type="button" class="icon-btn" data-cancel-rec="${safe(a.ids[0])}" aria-label="Excluir">✕</button></div></div>`).join('')}` : ''}
        <details><summary class="link-btn" style="display:inline-block">Ver ${g.itens.length} ${g.itens.length === 1 ? 'item' : 'itens'}</summary>${ordenados.map(linha).join('')}
