@@ -1501,7 +1501,9 @@ function obrigacoesDaFatura(venc){
    const vrs = state.transactions.filter(t => t.type === 'income' && t.category === 'VR' && t.date >= ini && t.date <= fim);
    const tVR = vrs.length ? vrs.reduce((s, t) => s + Number(t.amount), 0) : VR_ESTIMADO;
    if(tVR) mae.ajustes.push({desc: vrs.length ? 'VR do ciclo' : `VR estimado (registre quando cair)`, valor:-tVR, vrEstimado:!vrs.length});
-   const recs = CFG.mom_compensation ? extra.receivables.filter(r => ehMae(r.personName) && dataDoRecebivel(r) <= fim) : [];
+   // Cada valor que a mãe deve abate uma fatura só: a do ciclo dele (ou a seguinte, se a anterior já foi paga sem ele).
+   const fimAnt = fechamentoDaFatura(ymAdd(venc, -1)), antPaga = extra.pagamentos.has(`${ymAdd(venc, -1)}|mae`);
+   const recs = CFG.mom_compensation ? extra.receivables.filter(r => ehMae(r.personName) && dataDoRecebivel(r) <= fim && (antPaga || dataDoRecebivel(r) > fimAnt)) : [];
    for(const r of recs) mae.ajustes.push({desc:`Mãe te deve: ${r.description}`, valor:-r.amount, ids:[r.id], data:dataDoRecebivel(r), compensacao:true});
    if(mae.itens.length || mae.ajustes.length) grupos.set('mae', mae);
  }
