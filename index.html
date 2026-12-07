@@ -236,18 +236,16 @@ function renderStats(){
    : `<button type="button" class="link-btn" data-bank-edit style="margin-top:8px;padding-left:0">${saldo == null ? 'Informar saldo' : 'Atualizar saldo'}</button>`;
  $('statBankFoot').innerHTML = saldo == null ? 'Informe o saldo em <a href="#lancar">Lançamentos</a>.'
    : `Base de ${money(extra.balance.amount)} em ${fmtCurta(extra.balance.asOf)}${entradas.length ? ` · entra ${entradas.map(t => `${money(t.amount)} em ${fmtCurta(t.date)}`).join(', ')}` : ''}`;
- // Você gastou (sua parte, ciclo da fatura aberta)
- const compras = state.transactions.filter(t => t.type === 'expense' && t.category !== 'Pagamento' && noCiclo(t.date));
- const meus = compras.reduce((s, t) => s + Number(t.share ?? t.amount), 0);
+ // Você gastou no mês (do último salário até a véspera do próximo): Pix/débito + faturas de cartão que vencem no mês + dívidas do mês.
  const parc = state.installments.filter(i => parcelaNaFatura(i, venc)).reduce((s, i) => s + minhaParteParcela(i), 0);
- const fixosTot = fixosDoCiclo(ini, fim).reduce((s, f) => s + minhaParteFixo(f), 0);
- const pend = extra.captures.filter(c => c.amount != null && noCiclo(dataSP(c.captured_at)));
- $('statExpenses').textContent = money(meus + parc + fixosTot);
- $('statExpensesFoot').textContent = `${fmtCurta(ini)} a ${fmtCurta(fim)}: compras ${money(meus)} + parcelas ${money(parc)}${fixosTot ? ` + assinaturas ${money(fixosTot)}` : ''}` + (pend.length ? `; fora ${pend.length} pendente${pend.length > 1 ? 's' : ''}` : '');
+ const gm = gastoDoMes();
+ $('statExpenses').textContent = money(gm.total);
+ $('statExpensesFoot').textContent = `${fmtCurta(gm.ini)} a ${fmtCurta(gm.fim)}: Pix/débito ${money(gm.debito)} + cartões ${money(gm.credito)}${gm.dividas ? ` + dívidas ${money(gm.dividas)}` : ''}` + (gm.pend ? `; fora ${gm.pend} pendente${gm.pend > 1 ? 's' : ''}` : '');
  // Tem que pagar
- const ap = aPagar();
- $('statPay').textContent = money(ap.total);
- $('statPayFoot').innerHTML = ap.linhas.length ? ap.linhas.map(l => `${safe(l.titulo)} ${money(l.valor)}${l.vence ? ` (${fmtCurta(l.vence)})` : ''}`).join(' · ') : 'Nada em aberto.';
+ // Mesmo período da sobra do mês: o que vence de hoje até a véspera do próximo salário.
+ const m0 = sobraDoMes(0), pagar = m0.saidas.filter(x => !x.reserva), totPagar = round2(pagar.reduce((s, x) => s + x.valor, 0));
+ $('statPay').textContent = money(totPagar);
+ $('statPayFoot').innerHTML = (pagar.length ? `Até ${fmtCurta(m0.fim)}: ` + pagar.map(x => `${safe(x.desc)} ${money(x.valor)}${x.data ? ` (${fmtCurta(x.data)})` : ''}`).join(' · ') : `Nada até ${fmtCurta(m0.fim)}.`);
  // Parcelas
  const ativas = state.installments.filter(i => i.endMonth >= venc);
  const falta = ativas.reduce((s, i) => s + Number(i.amount) * (mesesEntre(venc < (i.startMonth || venc) ? i.startMonth : venc, i.endMonth) + 1), 0);
@@ -1645,7 +1643,7 @@ function sobraDoMes(k){
  if(!DIARIA){
    // Sem salário no painel: só o mês atual, até o último vencimento das faturas do mês.
    return {k:0, ini:hoje, fim:sb.horizonte, mes:sb.horizonte.slice(0,7), entradas:[{desc:'No banco hoje', valor:sb.saldo}, ...sb.entradas.map(t => ({desc:t.description, data:t.date, valor:Number(t.amount)}))],
-     saidas:[...(sb.reservaVR ? [{desc:'Comida que ainda falta no VR', valor:sb.reservaVR}] : []), ...sb.linhas.map(l => ({desc:l.titulo, data:l.vence, valor:l.valor, prevista:l.prevista}))], sobra:sb.sobra, temSalario:false};
+     saidas:[...(sb.reservaVR ? [{desc:'Comida que ainda falta no VR', valor:sb.reservaVR, reserva:true}] : []), ...sb.linhas.map(l => ({desc:l.titulo, data:l.vence, valor:l.valor, prevista:l.prevista}))], sobra:sb.sobra, temSalario:false};
  }
  const prox = ultimoDiaUtil(currentMonth) > hoje ? ultimoDiaUtil(currentMonth) : ultimoDiaUtil(ymAdd(currentMonth, 1));
  const pag = n => ultimoDiaUtil(ymAdd(prox.slice(0,7), n));
@@ -1656,7 +1654,7 @@ function sobraDoMes(k){
  for(const t of state.transactions.filter(t => t.type === 'income' && ehBanco(t.account) && t.date >= ini && t.date <= fim && (k > 0 || t.date > hoje)).sort((a, b) => a.date.localeCompare(b.date)))
    entradas.push({desc:t.description, data:t.date, valor:Number(t.amount)});
  if(k > 0){ const ym = ini.slice(0,7); if(!salarioDoMes(ym)) entradas.push({desc:`Salário de ${nomeMesLongo(ym)}, previsto`, data:ini, valor:salarioCalculado(ym)}); }
- if(k === 0 && sb.reservaVR) saidas.push({desc:'Comida que ainda falta no VR', valor:sb.reservaVR});
+ if(k === 0 && sb.reservaVR) saidas.push({desc:'Comida que ainda falta no VR', valor:sb.reservaVR, reserva:true});
  // Faturas que vencem no período (inclusive as que ainda não abriram: parcelas e assinaturas).
  for(let venc = faturasEmAberto()[0]; venc <= fim.slice(0,7); venc = ymAdd(venc, 1))
    for(const g of obrigacoesDaFatura(venc)){
@@ -1670,6 +1668,24 @@ function sobraDoMes(k){
  saidas.sort((a, b) => (a.data || '').localeCompare(b.data || ''));
  const sobra = round2(entradas.reduce((s, e) => s + e.valor, 0) - saidas.reduce((s, e) => s + e.valor, 0));
  return {k, ini, fim, mes:fim.slice(0,7), entradas, saidas, sobra, temSalario:true};
+}
+// Gasto do mês: o que saiu no Pix/débito (sua parte, sem pagamentos de fatura) + faturas de cartão que vencem no mês
+// (pagas ou não) + dívidas que vencem no mês. Período = do último salário até a véspera do próximo;
+// conta que vence no próprio dia do salário anterior fica no mês anterior.
+function gastoDoMes(){
+ const hoje = localDate(today), m0 = sobraDoMes(0);
+ let ini;
+ if(DIARIA){ const p = ultimoDiaUtil(currentMonth); ini = p <= hoje ? p : ultimoDiaUtil(ymAdd(currentMonth, -1)); }
+ else ini = `${currentMonth}-01`;
+ const fim = m0.fim, ate = hoje < fim ? hoje : fim;
+ const debito = round2(state.transactions.filter(t => t.type === 'expense' && t.category !== 'Pagamento' && ehBanco(t.account) && t.date >= ini && t.date <= ate).reduce((s, t) => s + Number(t.share ?? t.amount), 0));
+ const cartoes = [];
+ for(let venc = ymAdd(faturasEmAberto()[0], -1); venc <= fim.slice(0,7); venc = ymAdd(venc, 1))
+   for(const g of obrigacoesDaFatura(venc)) if(g.vence > ini && g.vence <= fim && g.total > 0) cartoes.push({titulo:g.titulo, valor:g.total, vence:g.vence, pago:g.pago});
+ const credito = round2(cartoes.reduce((s, c) => s + c.valor, 0));
+ const dividas = round2(dividasPorCredor(true).filter(d => d.vence ? d.vence > ini && d.vence <= fim : true).reduce((s, d) => s + d.valor, 0));
+ const pend = extra.captures.filter(c => c.amount != null && dataSP(c.captured_at) >= ini && dataSP(c.captured_at) <= ate).length;
+ return {ini, fim, debito, credito, dividas, cartoes, pend, total:round2(debito + credito + dividas)};
 }
 function cardSobraMes(m){
  const linha = (sinal, x) => `<div class="env-line"><span>${sinal} ${safe(x.desc)}${x.data ? ` (${fmtCurta(x.data)}${x.prevista ? ', fatura ainda não abriu' : ''})` : ''}</span><strong>${money(x.valor)}</strong></div>`;
