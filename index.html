@@ -532,9 +532,7 @@ function faturaAberta(){ const hoje = localDate(today); let venc = currentMonth;
 const cicloProprio = a => { const o = opcaoConta(a); return o && !o.bank && o.closing_day && o.due_day && !CARTOES_DA_MAE.includes(o.v) && !(o.aliases || []).some(x => CARTOES_DA_MAE.includes(x)) ? o : null; };
 function fechamentoConta(o, venc){
  const ym = ymAdd(venc, Number(o.closing_day) < Number(o.due_day) ? 0 : -1), [y,m] = ym.split('-').map(Number);
- const d = new Date(y, m - 1, Math.min(Number(o.closing_day), new Date(y, m, 0).getDate()), 12);
- if(d.getDay() === 0) d.setDate(d.getDate() - 1);
- return localDate(d);
+ return localDate(new Date(y, m - 1, Math.min(Number(o.closing_day), new Date(y, m, 0).getDate()), 12));
 }
 const cicloConta = (o, venc) => ({ini: diaSeguinte(fechamentoConta(o, ymAdd(venc, -1))), fim: fechamentoConta(o, venc)});
 const vencimentoConta = (o, venc) => `${venc}-${String(o.due_day).padStart(2,'0')}`;
@@ -1177,14 +1175,22 @@ function cardVRCartao(env){
    ${editar(env.restante.toFixed(2), 'Atualizar saldo')}</article>`;
 }
 // Valor do VR: ajusta o lançamento do VR (se existir) ou a configuração (estimativa / valor por dia útil).
-async function salvarValorVR(valor){
+async function salvarValorVR(valor, venc = null){
  if(!(valor >= 0)){ alert('Informe um valor válido para o VR.'); return; }
  valor = round2(valor);
  let alvo = null, resto = 0, cfgPatch = null;
  if(CFG.vr_mode === 'offset_mae'){
-   const {ini, fim} = cicloDaFatura(faturaAberta());
+   const v = venc || faturaAberta(), {ini, fim} = cicloDaFatura(v);
    const vrs = state.transactions.filter(t => t.type === 'income' && t.category === 'VR' && t.date >= ini && t.date <= fim).sort((a, b) => a.date.localeCompare(b.date));
    if(vrs.length){ alvo = vrs[vrs.length - 1]; resto = round2(vrs.slice(0, -1).reduce((s, t) => s + Number(t.amount), 0)); }
+   else if(v !== faturaAberta()){
+     // Fatura já fechada sem VR lançado: registra o VR no último dia do ciclo.
+     const {data:{session}} = await supabaseClient.auth.getSession(); if(!session) return;
+     const t = {id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), description:'VR', amount:valor, share:null, type:'income', category:'VR', date:fim, account:CFG.vr_account || 'Outro'};
+     const {error} = await supabaseClient.from('transactions').insert(transactionToDb(t, session.user.id));
+     if(error){ console.error('Erro ao registrar VR:', error.message); alert('Não foi possível registrar o VR: ' + error.message); return; }
+     state.transactions.push(t); saveLocal(); render(); setStatus('VR registrado'); return;
+   }
    else cfgPatch = {vr_monthly_estimate:valor};
  } else if(CFG.vr_mode === 'card_balance'){
    const env = envelopeVRCartao(), ym = (env?.prox || ultimoDiaUtil(currentMonth)).slice(0,7);
@@ -1537,13 +1543,13 @@ function dividasPorCredor(){
  }
  return [...m.values()];
 }
-function aPagar(){
+function aPagar(ate = null){
  const linhas = [];
- for(const venc of faturasEmAberto()) for(const g of gruposAbertos(venc)) if(!g.pago && g.total > 0) linhas.push({titulo:g.titulo, valor:g.total, vence:g.vence});
+ for(const venc of faturasEmAberto()) for(const g of gruposAbertos(venc)) if(!g.pago && g.total > 0 && (!ate || g.vence <= ate)) linhas.push({titulo:g.titulo, valor:g.total, vence:g.vence});
  for(const d of dividasPorCredor()) linhas.push({titulo:d.titulo, valor:d.valor, vence:d.vence, divida:true});
- // Junta a mesma pessoa/cartão em faturas diferentes.
+ // Junta só o que é do mesmo credor com o mesmo vencimento.
  const junto = new Map();
- for(const l of linhas){ const k = l.titulo; if(!junto.has(k)) junto.set(k, {...l}); else { const j = junto.get(k); j.valor = round2(j.valor + l.valor); if(l.vence && (!j.vence || l.vence < j.vence)) j.vence = l.vence; } }
+ for(const l of linhas){ const k = `${l.titulo}|${l.vence || ''}`; if(!junto.has(k)) junto.set(k, {...l}); else { const j = junto.get(k); j.valor = round2(j.valor + l.valor); if(l.vence && (!j.vence || l.vence < j.vence)) j.vence = l.vence; } }
  const lista = [...junto.values()].sort((a, b) => b.valor - a.valor);
  return {linhas:lista, total:round2(lista.reduce((s, l) => s + l.valor, 0))};
 }
@@ -1554,7 +1560,7 @@ function entradasFuturas(ate){
 function calcularSobra(){
  const hoje = localDate(today), venc = faturaAberta();
  const horizonte = `${venc}-${String(DIA_VENCIMENTO).padStart(2,'0')}`;
- const saldo = saldoEmConta(hoje), entradas = entradasFuturas(horizonte), ap = aPagar();
+ const saldo = saldoEmConta(hoje), entradas = entradasFuturas(horizonte), ap = aPagar(horizonte);
  const tEntradas = round2(entradas.reduce((s, t) => s + Number(t.amount), 0));
  const sobra = saldo == null ? null : round2(saldo + tEntradas - ap.total);
  const dias = Math.max(1, diasEntre(hoje, horizonte, false).length);
@@ -1574,12 +1580,16 @@ function blocoConferencia(g){
  if(g.chave === 'mae'){
    if(g.fora) h += L('+ Por fora (direto para ela)', g.fora);
    const vr = g.ajustes.filter(a => !a.compensacao).reduce((s, a) => s - a.valor, 0), comp = g.ajustes.filter(a => a.compensacao).reduce((s, a) => s - a.valor, 0);
-   if(vr) h += L('− VR', vr);
+   if(vr) h += L(`− VR${g.ajustes.some(a => a.vrEstimado) ? ' (estimado)' : ''}`, vr);
    if(comp) h += L('− O que ela te deve', comp);
    h += `<div class="env-line"><span><strong>= Pix para a mãe</strong></span><strong>${money(g.total)}</strong></div>`;
  }
  h += L('Seu gasto real (sua parte)', g.minha);
  const chave = `${g.venc}|${g.chave}`;
+ if(g.chave === 'mae' && CFG.vr_mode === 'offset_mae'){
+   const vrAtual = g.ajustes.filter(a => !a.compensacao).reduce((s, a) => s - a.valor, 0);
+   h += `<div class="inline-edit"><input type="number" step="0.01" min="0" value="${vrAtual ? vrAtual.toFixed(2) : ''}" placeholder="VR desta fatura" data-vr-fatura="${safe(g.venc)}" aria-label="VR desta fatura"><button type="button" class="secondary" data-save-vr-fatura="${safe(g.venc)}">Salvar VR</button></div>`;
+ }
  h += `<div class="inline-edit"><input type="number" step="0.01" min="0" value="${g.banco != null ? g.banco.toFixed(2) : ''}" placeholder="Total da fatura no banco" data-banco-input="${safe(chave)}" aria-label="Total da fatura no banco"><button type="button" class="secondary" data-save-banco="${safe(chave)}">${g.banco != null ? 'Atualizar' : 'Conferir'}</button></div>`;
  return `<div style="margin:6px 0">${h}</div>`;
 }
@@ -1591,6 +1601,11 @@ async function salvarTotalBanco(chave, valor){
  if(error){ console.error('Erro ao salvar total da fatura:', error.message); alert('Não foi possível salvar: ' + error.message); return; }
  aplicarConfig({...CFG, invoice_totals:novo}); render(); setStatus('Total da fatura salvo');
 }
+document.addEventListener('click', e => {
+ const v = e.target.closest('[data-save-vr-fatura]'); if(!v) return;
+ const inp = [...document.querySelectorAll('[data-vr-fatura]')].find(i => i.dataset.vrFatura === v.dataset.saveVrFatura);
+ void salvarValorVR(inp && inp.value !== '' ? Number(inp.value) : NaN, v.dataset.saveVrFatura);
+});
 document.addEventListener('click', e => {
  const b = e.target.closest('[data-save-banco]'); if(!b) return;
  const inp = [...document.querySelectorAll('[data-banco-input]')].find(i => i.dataset.bancoInput === b.dataset.saveBanco);
