@@ -1271,31 +1271,37 @@ $('fixedList').addEventListener('click', async e => {
 
 // ===== A pagar: dívidas próprias + o que outra conta registrou como devido por você =====
 async function carregarPagar(){
- const [pRes, dRes] = await Promise.all([
+ const [pRes, dRes2] = await Promise.all([
    supabaseClient.from('payables').select('id,creditor,description,amount,due_date,created_at').eq('status', 'open').order('due_date', {ascending:true, nullsFirst:false}),
-   supabaseClient.rpc('my_debts')
+   supabaseClient.rpc('my_debts_v2')
  ]);
+ // my_debts_v2 traz a fatura de quem registrou (mesma do "A receber" dela); sem ela, usa my_debts.
+ let dRes = dRes2;
+ if(dRes.error){ console.warn('my_debts_v2 indisponível, usando my_debts:', dRes.error.message); dRes = await supabaseClient.rpc('my_debts'); }
  if(pRes.error) console.error('Erro ao carregar contas a pagar:', pRes.error.message);
  if(dRes.error) console.error('Erro ao carregar dívidas vinculadas:', dRes.error.message);
  extra.payables = (pRes.data || []).map(p => ({...p, amount:Number(p.amount)}));
- const debts = (dRes.data || []).map(d => ({...d, amount:Number(d.amount)}));
+ const debts = (dRes.data || []).map(d => ({...d, amount:Number(d.amount),
+   fatura: d.invoice_month ? String(d.invoice_month).slice(0,7) : null, venceFatura: d.vence ? String(d.vence).slice(0,10) : null,
+   faturaAbertaCredor: d.fatura_aberta ? String(d.fatura_aberta).slice(0,7) : null}));
  extra.debts = debts.filter(d => !ehFuturo(d)); extra.debtsFuturas = debts.filter(ehFuturo);
  renderPagar();
 }
 function renderPagar(){
  if(!$('payableList')) return;
+ // Um grupo por credor e fatura do credor (ex.: Isabelle — fatura de dezembro, vence 10/12).
  const grupos = new Map();
- const add = (nome, item) => { if(!grupos.has(nome)) grupos.set(nome, []); grupos.get(nome).push(item); };
+ const add = (nome, item) => { const k = `${nome}|${item.fatura || ''}`; if(!grupos.has(k)) grupos.set(k, {nome, fatura:item.fatura || null, vence:item.venceFatura || null, itens:[]}); grupos.get(k).itens.push(item); };
  for(const d of extra.debts) add(d.creditor_name, {...d, vinculado:true, data:d.transaction_date || dataSP(d.created_at)});
  for(const p of extra.payables) add(p.creditor, {...p, vinculado:false});
  const total = [...extra.debts, ...extra.payables].reduce((s, x) => s + x.amount, 0);
  $('payableTotal').textContent = money(total);
  const fut = extra.debtsFuturas || [];
  $('emptyPayables').classList.toggle('hidden', grupos.size > 0 || fut.length > 0);
- const venc = d => d ? ` — vence ${new Date(d + 'T12:00:00').toLocaleDateString('pt-BR')}` : '';
- $('payableList').innerHTML = [...grupos.entries()].map(([nome, itens]) => `<div class="receivable-group">
-   <div class="receivable-head"><div><strong>${safe(nome)}</strong><div class="stat-foot">${itens.length} ${itens.length === 1 ? 'valor em aberto' : 'valores em aberto'}</div></div><span class="receivable-sum red">${money(itens.reduce((s, i) => s + i.amount, 0))}</span></div>
-   ${itens.map(i => `<div class="invoice-row"><div class="desc"><div>${safe(i.description)}</div><span class="meta">${i.vinculado ? `registrado por ${safe(nome)}${i.data ? ' em ' + fmtCurta(i.data) : ''}` : 'registrado por você'}${venc(i.due_date)}</span></div><div class="val">${money(i.amount)}${i.vinculado ? '' : `<button type="button" class="secondary" style="padding:6px 10px" data-payable-paid="${safe(i.id)}">Paguei</button><button type="button" class="icon-btn" data-payable-delete="${safe(i.id)}" aria-label="Excluir">✕</button>`}</div></div>`).join('')}
+ const venc = d => d ? ` — vence ${new Date(String(d).slice(0,10) + 'T12:00:00').toLocaleDateString('pt-BR')}` : '';
+ $('payableList').innerHTML = [...grupos.values()].sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999')).map(({nome, fatura, vence:vg, itens}) => `<div class="receivable-group">
+   <div class="receivable-head"><div><strong>${safe(nome)}${fatura ? ` — fatura de ${nomeMesLongo(fatura)}` : ''}</strong><div class="stat-foot">${vg ? `Vence ${fmtCurta(vg)} — ` : ''}${itens.length} ${itens.length === 1 ? 'valor em aberto' : 'valores em aberto'}</div></div><span class="receivable-sum red">${money(itens.reduce((s, i) => s + i.amount, 0))}</span></div>
+   ${itens.map(i => `<div class="invoice-row"><div class="desc"><div>${safe(i.description)}</div><span class="meta">${i.vinculado ? `registrado por ${safe(nome)}${i.data ? ' em ' + fmtCurta(i.data) : ''}` : 'registrado por você'}${i.fatura ? '' : venc(i.due_date)}</span></div><div class="val">${money(i.amount)}${i.vinculado ? '' : `<button type="button" class="secondary" style="padding:6px 10px" data-payable-paid="${safe(i.id)}">Paguei</button><button type="button" class="icon-btn" data-payable-delete="${safe(i.id)}" aria-label="Excluir">✕</button>`}</div></div>`).join('')}
    ${itens.some(i => i.vinculado) ? `<div class="env-note">Os valores registrados por ${safe(nome)} saem daqui quando ${safe(nome)} marcar como recebido.</div>` : ''}
  </div>`).join('') + (fut.length ? `<div class="env-note">+ ${fut.length} ${fut.length === 1 ? 'parcela futura' : 'parcelas futuras'} (${money(fut.reduce((s, f) => s + f.amount, 0))}), que entram aqui quando a fatura delas abrir.</div>` : '');
 }
@@ -1553,19 +1559,21 @@ function gruposAbertos(venc){
  // Cartão com ciclo próprio: só entra a fatura cujo ciclo já começou (aberta ou fechada); a seguinte ainda não existe.
  return obrigacoesDaFatura(venc).filter(g => g.vence >= hoje && (!g.ini || g.ini <= hoje));
 }
+// Dívidas por credor e por fatura do credor (o que vence em 10/12 separado do que vence em 10/01).
 function dividasPorCredor(){
  const m = new Map();
  for(const d of [...extra.debts.map(x => ({nome:x.creditor_name, ...x})), ...extra.payables.map(x => ({nome:x.creditor, ...x}))]){
-   if(!m.has(d.nome)) m.set(d.nome, {titulo:d.nome, valor:0, vence:null});
-   const g = m.get(d.nome); g.valor = round2(g.valor + d.amount);
-   if(d.due_date && (!g.vence || d.due_date < g.vence)) g.vence = d.due_date;
+   const k = `${d.nome}|${d.fatura || ''}`;
+   if(!m.has(k)) m.set(k, {titulo:d.nome, fatura:d.fatura || null, valor:0, vence:d.venceFatura || null});
+   const g = m.get(k); g.valor = round2(g.valor + d.amount);
+   if(!d.venceFatura && d.due_date && (!g.vence || d.due_date < g.vence)) g.vence = String(d.due_date).slice(0,10);
  }
- return [...m.values()];
+ return [...m.values()].sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999'));
 }
 function aPagar(ate = null){
  const linhas = [];
  for(const venc of faturasEmAberto()) for(const g of gruposAbertos(venc)) if(!g.pago && g.total > 0 && (!ate || g.vence <= ate)) linhas.push({titulo:g.titulo, valor:g.total, vence:g.vence});
- for(const d of dividasPorCredor()) linhas.push({titulo:d.titulo, valor:d.valor, vence:d.vence, divida:true});
+ for(const d of dividasPorCredor()) if(!ate || !d.vence || d.vence <= ate) linhas.push({titulo:d.titulo, valor:d.valor, vence:d.vence, divida:true});
  // Junta só o que é do mesmo credor com o mesmo vencimento.
  const junto = new Map();
  for(const l of linhas){ const k = `${l.titulo}|${l.vence || ''}`; if(!junto.has(k)) junto.set(k, {...l}); else { const j = junto.get(k); j.valor = round2(j.valor + l.valor); if(l.vence && (!j.vence || l.vence < j.vence)) j.vence = l.vence; } }
@@ -1578,7 +1586,9 @@ function entradasFuturas(ate){
 }
 function calcularSobra(){
  const hoje = localDate(today), venc = faturaAberta();
- const horizonte = `${venc}-${String(DIA_VENCIMENTO).padStart(2,'0')}`;
+ let horizonte = `${venc}-${String(DIA_VENCIMENTO).padStart(2,'0')}`;
+ // Sem salário no painel: a sobra cobre só as faturas do mês (até o último vencimento delas); as seguintes saem do próximo salário.
+ if(!DIARIA){ const v = faturasEmAberto()[0], vs = gruposAbertos(v).map(g => g.vence).sort(); horizonte = vs.length ? vs[vs.length - 1] : `${v}-${String(DIA_VENCIMENTO).padStart(2,'0')}`; }
  const saldo = saldoEmConta(hoje), entradas = entradasFuturas(horizonte), ap = aPagar(horizonte);
  const tEntradas = round2(entradas.reduce((s, t) => s + Number(t.amount), 0));
  // VR abatendo o Pix da mãe: o VR inteiro já foi descontado do que você paga, então a comida que ainda falta
@@ -1670,8 +1680,9 @@ function renderPagamentos(){
      </div>`;
    }
  }
- const dividas = dividasPorCredor();
- if(dividas.length) html += `<h3 style="font-size:14px;margin:18px 0 6px">Dívidas</h3>` + dividas.map(d => `<div class="invoice-row"><div class="desc"><div>${safe(d.titulo)}</div><span class="meta">${d.vence ? `vence ${fmtCurta(d.vence)} — ` : ''}<a href="#pagar">ver detalhes</a></span></div><div class="val">${money(d.valor)}</div></div>`).join('');
+ // Dívida ligada a uma fatura do credor aparece só nessa fatura; dívida sem fatura aparece em todas.
+ const dividas = dividasPorCredor().filter(d => !d.fatura || d.fatura === venc);
+ if(dividas.length) html += `<h3 style="font-size:14px;margin:18px 0 6px">Dívidas</h3>` + dividas.map(d => `<div class="invoice-row"><div class="desc"><div>${safe(d.titulo)}</div><span class="meta">${d.fatura ? `fatura de ${nomeMesLongo(d.fatura)} — ` : ''}${d.vence ? `vence ${fmtCurta(d.vence)} — ` : ''}<a href="#pagar">ver detalhes</a></span></div><div class="val">${money(d.valor)}</div></div>`).join('');
  $('pagBody').innerHTML = html;
 }
 
@@ -1928,7 +1939,7 @@ $('simForm').addEventListener('submit', e => { e.preventDefault(); analisarCompr
 const minhaParteParcela = i => Number(i.share ?? i.amount);
 const mesCurtoParc = ym => `${['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][Number(ym.slice(5,7)) - 1]}/${ym.slice(2,4)}`;
 // Valor que vence depois da fatura aberta (parcela futura).
-function ehFuturo(r){ return Boolean(r.due_date) && String(r.due_date).slice(0,10) > `${faturaAberta()}-${String(DIA_VENCIMENTO).padStart(2,'0')}`; }
+function ehFuturo(r){ if(r.fatura && r.faturaAbertaCredor) return r.fatura > r.faturaAbertaCredor; return Boolean(r.due_date) &&String(r.due_date).slice(0,10) > `${faturaAberta()}-${String(DIA_VENCIMENTO).padStart(2,'0')}`; }
 
 async function garantirPessoa(nome, userId){
  let pessoa = extra.people.find(p => p.name.trim().toLowerCase() === nome.trim().toLowerCase());
