@@ -177,11 +177,13 @@ function installmentToDb(i,userId){ return {id:i.id,user_id:userId,description:i
 function installmentFromDb(i){ return {id:i.id,name:i.description,amount:Number(i.installment_amount),endMonth:String(i.end_date || localDate(today)).slice(0,7),startMonth:i.start_date?String(i.start_date).slice(0,7):null,account:i.account||'',total:i.total_installments??null,current:i.current_installment??null,share:i.share==null?null:Number(i.share)}; }
 async function syncTransactionToSupabase(t){
  const {data:{session},error:sessionError}=await supabaseClient.auth.getSession(); if(sessionError) throw sessionError; if(!session) return false;
- const {error}=await supabaseClient.from('transactions').upsert(transactionToDb(t,session.user.id),{onConflict:'id'}); if(error) throw error; return true;
+ const {error}=await supabaseClient.from('transactions').upsert(transactionToDb(t,session.user.id),{onConflict:'id'}); if(error) throw error; marcarSincronizado(t.id); return true;
 }
+// IDs que já estão na nuvem: se sumirem de lá, foram apagados e não voltam da cópia local.
+function marcarSincronizado(id){ if(!Array.isArray(state.syncedIds)) state.syncedIds=[]; if(!state.syncedIds.includes(id)){ state.syncedIds.push(id); saveLocal(); } }
 async function syncInstallmentToSupabase(i){
  const {data:{session},error:sessionError}=await supabaseClient.auth.getSession(); if(sessionError) throw sessionError; if(!session) return false;
- const {error}=await supabaseClient.from('installments').upsert(installmentToDb(i,session.user.id),{onConflict:'id'}); if(error) throw error; return true;
+ const {error}=await supabaseClient.from('installments').upsert(installmentToDb(i,session.user.id),{onConflict:'id'}); if(error) throw error; marcarSincronizado(i.id); return true;
 }
 async function syncBudgetToSupabase(amount,month=currentMonth){
  const {data:{session},error:sessionError}=await supabaseClient.auth.getSession(); if(sessionError) throw sessionError; if(!session) return false;
@@ -197,19 +199,24 @@ async function carregarDadosDaNuvem(session){
  ]);
  if(trRes.error) throw trRes.error; if(inRes.error) throw inRes.error; if(buRes.error) throw buRes.error;
  // Itens locais só são enviados se pertencem a este usuário (evita misturar contas no mesmo navegador).
- if(state.ownerId !== userId){ state.transactions=[]; state.installments=[]; state.budgets={}; }
+ if(state.ownerId !== userId){ state.transactions=[]; state.installments=[]; state.budgets={}; state.syncedIds=[]; }
  state.ownerId=userId;
  const cloudTransactions=trRes.data.map(transactionFromDb);
  const cloudInstallments=inRes.data.map(installmentFromDb);
  // Mescla registros locais ainda não presentes na nuvem, preservando o que já existe no banco.
+ // Item local que já esteve na nuvem e sumiu dela foi apagado (outro aparelho ou SQL): não é reenviado.
+ // Cópia local sem esse registro (versão anterior do painel): nada local é reenviado.
+ const jaSincronizados=new Set(state.syncedIds||[]), temRegistro=Array.isArray(state.syncedIds);
+ const soLocal=x=>temRegistro&&!jaSincronizados.has(x.id);
  const cloudTransactionIds=new Set(cloudTransactions.map(t=>t.id));
- const localOnlyTransactions=state.transactions.filter(t=>!cloudTransactionIds.has(t.id));
+ const localOnlyTransactions=state.transactions.filter(t=>!cloudTransactionIds.has(t.id)&&soLocal(t));
  const cloudInstallmentIds=new Set(cloudInstallments.map(i=>i.id));
- const localOnlyInstallments=state.installments.filter(i=>!cloudInstallmentIds.has(i.id));
+ const localOnlyInstallments=state.installments.filter(i=>!cloudInstallmentIds.has(i.id)&&soLocal(i));
  for(const t of localOnlyTransactions){ await supabaseClient.from('transactions').upsert(transactionToDb(t,userId),{onConflict:'id'}).then(({error})=>{if(error)throw error;}); }
  for(const i of localOnlyInstallments){ await supabaseClient.from('installments').upsert(installmentToDb(i,userId),{onConflict:'id'}).then(({error})=>{if(error)throw error;}); }
  state.transactions=[...cloudTransactions,...localOnlyTransactions];
  state.installments=[...cloudInstallments,...localOnlyInstallments];
+ state.syncedIds=[...state.transactions.map(t=>t.id),...state.installments.map(i=>i.id)];
  const cloudBudgets={};
  for(const b of buRes.data){ if(b.category==='Geral' && b.month) cloudBudgets[String(b.month).slice(0,7)]=Number(b.limit_amount); }
  // Mantém valores locais para meses sem orçamento salvo na nuvem e envia o orçamento do mês atual se necessário.
@@ -497,7 +504,7 @@ $('refreshExtrasBtn').addEventListener('click', async e => { e.target.disabled =
 
 // ===== Acerto com a mãe =====
 // "Mãe", "mae", "MAE", "Mamãe", "minha mãe"… contam como a mesma pessoa para a compensação.
-const ehMae = nome => ['mae', 'mamae', 'minha mae'].includes(String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase());
+const ehMae = nome => ['mae', 'mamae', 'minha mae'].includes(String(nome || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase());
 function dataDoRecebivel(r){
  // Parcela: pertence à fatura do vencimento (usa a data de fechamento dela).
  if(r.installment_id && r.due_date) return fechamentoDaFatura(String(r.due_date).slice(0,7));
@@ -517,7 +524,8 @@ function diaSeguinte(iso){ const d = new Date(iso + 'T12:00:00'); d.setDate(d.ge
 function fechamentoPadrao(venc){
  const ym = ymAdd(venc, CFG.closing_month_offset), [y,m] = ym.split('-').map(Number);
  const d = new Date(y, m - 1, Math.min(DIA_FECHAMENTO, new Date(y, m, 0).getDate()), 12);
- if(d.getDay() === 0) d.setDate(d.getDate() - 1);
+ // Domingo → sábado vale para o cartão principal (Bradesco); conta sem cartão principal segue o dia exato, como os ciclos próprios.
+ if(d.getDay() === 0 && CARTOES_DA_MAE.length) d.setDate(d.getDate() - 1);
  return localDate(d);
 }
 // Data informada (tabela card_closings) tem prioridade sobre o padrão.
@@ -530,7 +538,14 @@ function fechamentoConta(o, venc){
  return localDate(new Date(y, m - 1, Math.min(Number(o.closing_day), new Date(y, m, 0).getDate()), 12));
 }
 const cicloConta = (o, venc) => ({ini: diaSeguinte(fechamentoConta(o, ymAdd(venc, -1))), fim: fechamentoConta(o, venc)});
-const vencimentoConta = (o, venc) => `${venc}-${String(o.due_day).padStart(2,'0')}`;
+// Vencimento do cartão: dia configurado (limitado ao último dia do mês) ou exceção por fatura em due_overrides {"AAAA-MM": "AAAA-MM-DD"}.
+const vencimentoConta = (o, venc) => {
+ const ex = o.due_overrides && o.due_overrides[venc]; if(ex) return String(ex).slice(0,10);
+ const [y,m] = venc.split('-').map(Number);
+ return `${venc}-${String(Math.min(Number(o.due_day), new Date(y, m, 0).getDate())).padStart(2,'0')}`;
+};
+// Fatura aberta de um cartão com ciclo próprio.
+function faturaAbertaConta(o){ const hoje = localDate(today); let venc = currentMonth; for(let i = 0; i < 4 && fechamentoConta(o, venc) < hoje; i++) venc = ymAdd(venc, 1); return venc; }
 function cicloDaFatura(venc){ return {ini: diaSeguinte(fechamentoDaFatura(ymAdd(venc, -1))), fim: fechamentoDaFatura(venc)}; }
 const dataSP = iso => new Date(iso).toLocaleDateString('en-CA', {timeZone:'America/Sao_Paulo'});
 const fmtCurta = iso => new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit'});
@@ -593,7 +608,9 @@ function renderLancamentos(){
  const ativos = state.installments.filter(i => i.endMonth >= aberta).sort((a,b) => a.endMonth.localeCompare(b.endMonth));
  const nomeConta = a => a === 'Mãe' ? 'Por fora (mãe)' : (a || 'Sem conta');
  $('activeInstList').innerHTML = ativos.length ? ativos.map(i => {
-   const num = (!i.startMonth || i.startMonth <= aberta) ? numeroParcela(i, aberta) : '';
+   // Cartão com ciclo próprio: número da parcela na fatura aberta desse cartão.
+   const oc = cicloProprio(i.account), ab = oc ? faturaAbertaConta(oc) : aberta;
+   const num = (!i.startMonth || i.startMonth <= ab) ? numeroParcela(i, ab) : '';
    const fim = new Date(i.endMonth + '-02T12:00:00').toLocaleDateString('pt-BR', {month:'short', year:'numeric'}).replace('.', '');
    const nome = i.account === 'Mãe' ? `<span class="marca">${safe(i.name)}</span>` : safe(i.name);
    return `<div class="invoice-row"><div class="desc"><div>${nome}<span class="inst-acc">${safe(nomeConta(i.account))}</span></div><span class="meta">${num ? 'Parcela ' + num + ' na fatura aberta — ' : ''}última em ${fim}</span></div><div class="val"><button type="button" class="link-btn" data-edit-inst="${safe(i.id)}">Editar</button>${money(i.amount)}<button type="button" class="icon-btn" data-delete-installment="${safe(i.id)}" aria-label="Excluir parcelamento">✕</button></div></div>${editorInst(i)}`;
@@ -799,12 +816,15 @@ const nomeContaExtrato = a => opcaoConta(a)?.l || (CARTOES_DA_MAE.includes(a) ? 
 
 function renderExtrato(){
  if(!$('extratoBody')) return;
- const venc = ymAdd(faturaAberta(), extratoOffset), {ini, fim} = cicloDaFatura(venc);
- const noCiclo = d => d >= ini && d <= fim;
- $('extratoTitulo').textContent = `Fatura de ${nomeMesLongo(venc)}${extratoOffset === 0 ? ' (aberta)' : ''}`;
- $('extratoCiclo').textContent = `Compras de ${fmtCurta(ini)} a ${fmtCurta(fim)} — vence ${String(DIA_VENCIMENTO).padStart(2,'0')}/${venc.slice(5,7)}.`;
-
  const sel = $('extratoConta'), filtro = sel.value;
+ // Filtro num cartão com ciclo próprio: mostra a fatura desse cartão (fechamento e vencimento dele).
+ const oc = filtro ? (CFG.account_options || []).map(o => cicloProprio(o.v)).find(o => o && nomeContaExtrato(o.v) === filtro) : null;
+ const venc = ymAdd(oc ? faturaAbertaConta(oc) : faturaAberta(), extratoOffset), {ini, fim} = oc ? cicloConta(oc, venc) : cicloDaFatura(venc);
+ const vence = oc ? vencimentoConta(oc, venc) : `${venc}-${String(DIA_VENCIMENTO).padStart(2,'0')}`;
+ const noCiclo = d => d >= ini && d <= fim;
+ $('extratoTitulo').textContent = `Fatura de ${nomeMesLongo(venc)}${extratoOffset === 0 ? ' (aberta)' : ''}${oc ? ` — ${nomeContaExtrato(oc.v)}` : ''}`;
+ $('extratoCiclo').textContent = `Compras de ${fmtCurta(ini)} a ${fmtCurta(fim)} — vence ${fmtCurta(vence)}.`;
+
  const contas = [...new Set([...state.transactions.filter(t => t.type === 'expense' && t.category !== 'Pagamento').map(t => nomeContaExtrato(t.account)), ...extra.captures.map(c => nomeContaExtrato(c.card)), ...state.installments.map(i => nomeContaExtrato(i.account)), ...extra.fixos.map(f => nomeContaExtrato(f.account))])].sort();
  sel.innerHTML = `<option value="">Todas as contas</option>` + contas.map(c => `<option${c === filtro ? ' selected' : ''}>${safe(c)}</option>`).join('');
 
@@ -822,8 +842,8 @@ function renderExtrato(){
 
  let html = `<div class="invoice-facts">
    <div class="invoice-fact"><span>Total que você gastou</span><strong class="red">${money(tCompras + tParcelas + tFixos)}</strong><div class="stat-foot">Compras ${money(tCompras)} + parcelas ${money(tParcelas)}${tFixos ? ` + assinaturas ${money(tFixos)}` : ''}</div></div>
-   <div class="invoice-fact"><span>Vencimento</span><strong>${String(DIA_VENCIMENTO).padStart(2,'0')}/${venc.slice(5,7)}</strong></div>
-   <div class="invoice-fact"><span>Fechamento${extra.closings[venc] ? '' : ' (padrão)'}</span><input id="acertoFechamento" type="date" value="${fim}" data-venc="${venc}" aria-label="Data de fechamento"></div>
+   <div class="invoice-fact"><span>Vencimento</span><strong>${fmtCurta(vence)}</strong></div>
+   ${oc ? `<div class="invoice-fact"><span>Fechamento do cartão</span><strong>${fmtCurta(fim)}</strong></div>` : `<div class="invoice-fact"><span>Fechamento${extra.closings[venc] ? '' : ' (padrão)'}</span><input id="acertoFechamento" type="date" value="${fim}" data-venc="${venc}" aria-label="Data de fechamento"></div>`}
  </div>
  ${pendFat.length ? `<div class="invoice-block"><h3>Pendentes de classificar</h3>${pendFat.sort((a,b) => b.captured_at.localeCompare(a.captured_at)).map(c => `<div class="invoice-row"><div class="desc"><div>${safe(c.merchant || 'Sem nome')}</div><span class="meta"><span class="pill">pendente</span> ${fmtCurta(dataSP(c.captured_at))} — ${safe(nomeContaExtrato(c.card))} — <a href="#pendentes">classificar</a></span></div><div class="val">${money(c.amount)}</div></div>`).join('')}</div>` : ''}`;
  let dia = '';
@@ -885,7 +905,7 @@ $('extratoBody').addEventListener('click', e => {
  const sv = e.target.closest('[data-split-save]'); if(sv) void salvarDivisao(ed, sv);
 });
 $('extratoBody').addEventListener('input', e => { const ed = e.target.closest('[data-split-tx]'); if(ed) atualizarResumoSplit(ed); });
-$('extratoConta').addEventListener('change', renderExtrato);
+$('extratoConta').addEventListener('change', () => { extratoOffset = 0; extratoSplitAberto = null; renderExtrato(); });
 $('extratoPrev').addEventListener('click', () => { extratoOffset--; extratoSplitAberto = null; renderExtrato(); });
 $('extratoNext').addEventListener('click', () => { extratoOffset++; extratoSplitAberto = null; renderExtrato(); });
 $('extratoBody').addEventListener('change', async e => {
@@ -1420,7 +1440,7 @@ document.addEventListener('click', e => {
 
 // ===== Gastos fixos divididos (ex.: assinatura paga por você e dividida com alguém) =====
 const minhaParteFixo = f => Number(f.share ?? f.amount);
-function normTxt(x){ return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); }
+function normTxt(x){ return String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase(); }
 // Gasto fixo já lançado como compra no ciclo (descrição começa com o nome do fixo) não conta duas vezes.
 function fixoLancado(f, ini, fim){ const n = normTxt(f.name); return Boolean(n) && state.transactions.some(t => t.type === 'expense' && t.date >= ini && t.date <= fim && normTxt(t.description).startsWith(n)); }
 function fixosDoCiclo(ini, fim){ return extra.fixos.filter(f => !fixoLancado(f, ini, fim)); }
