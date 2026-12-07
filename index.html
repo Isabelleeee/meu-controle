@@ -978,7 +978,7 @@ function renderOrcamento(){
    vr = envelopeVRCartao(); cardVR = cardVRCartao(vr);
  }
  const sb = calcularSobra();
- $('orcCiclo').textContent = `Até ${fmtCurta(sb.horizonte)} (vencimento da fatura). Considera o que está no banco, o que ainda entra e tudo o que você tem que pagar.`;
+ $('orcCiclo').textContent = `Até ${fmtCurta(sb.horizonte)} (${sb.motivo}). Considera o que está no banco, o que ainda entra e tudo o que você tem que pagar.`;
  const cardSobra = sb.saldo == null
    ? `<article class="env"><h3>Sobra do mês</h3><div class="env-note">Informe o saldo do banco em Lançamentos para calcular a sobra.</div></article>`
    : `<article class="env"><h3>Sobra do mês</h3>
@@ -989,7 +989,7 @@ function renderOrcamento(){
      ${sb.reservaVR ? `<div class="env-line"><span>− Comida que ainda falta no VR</span><strong>${money(sb.reservaVR)}</strong></div>` : ''}
      ${(() => {
        // Em ordem de data; antes de cada entrada, quanto há para gastar até a véspera dela.
-       const ev = [...sb.linhas.map(l => ({d:l.vence || '', html:`<div class="env-line"><span>− ${safe(l.titulo)}${l.vence ? ` (${fmtCurta(l.vence)})` : ''}</span><strong>${money(l.valor)}</strong></div>`})),
+       const ev = [...sb.linhas.map(l => ({d:l.vence || '', html:`<div class="env-line"><span>− ${safe(l.titulo)}${l.vence ? ` (${fmtCurta(l.vence)}${l.prevista ? ', fatura ainda não abriu' : ''})` : ''}</span><strong>${money(l.valor)}</strong></div>`})),
          ...sb.entradas.map(t => {
            const e = sb.etapas.find(x => x.entrada === t.date), sub = e && sb.entradas.find(x => x.date === t.date) === t
              ? `<div class="env-line"><span><strong>= Até ${fmtCurta(e.ate)}</strong>, ${e.dias} ${e.dias === 1 ? 'dia' : 'dias'}</span><strong class="${e.caixa < 0 ? 'red' : ''}">${money(e.caixa)}</strong></div>` : '';
@@ -1581,8 +1581,14 @@ function dividasPorCredor(){
  }
  return [...m.values()].sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999'));
 }
-function aPagar(ate = null){
+// futuras: inclui também faturas cujo ciclo ainda não começou (já têm parcelas e assinaturas), até `ate`.
+function aPagar(ate = null, futuras = false){
  const linhas = [];
+ if(futuras && ate){
+   const hoje = localDate(today);
+   for(let venc = faturasEmAberto()[0]; venc <= ate.slice(0,7); venc = ymAdd(venc, 1))
+     for(const g of obrigacoesDaFatura(venc)) if(!g.pago && g.total > 0 && g.vence >= hoje && g.vence <= ate) linhas.push({titulo:g.titulo, valor:g.total, vence:g.vence, prevista: Boolean(g.ini && g.ini > hoje)});
+ } else
  for(const venc of faturasEmAberto()) for(const g of gruposAbertos(venc)) if(!g.pago && g.total > 0 && (!ate || g.vence <= ate)) linhas.push({titulo:g.titulo, valor:g.total, vence:g.vence});
  for(const d of dividasPorCredor()) if(!ate || !d.vence || d.vence <= ate) linhas.push({titulo:d.titulo, valor:d.valor, vence:d.vence, divida:true});
  // Junta só o que é do mesmo credor com o mesmo vencimento.
@@ -1599,8 +1605,16 @@ function calcularSobra(){
  const hoje = localDate(today), venc = faturaAberta();
  let horizonte = `${venc}-${String(DIA_VENCIMENTO).padStart(2,'0')}`;
  // Sem salário no painel: a sobra cobre só as faturas do mês (até o último vencimento delas); as seguintes saem do próximo salário.
+ let motivo = 'vencimento da fatura';
  if(!DIARIA){ const v = faturasEmAberto()[0], vs = gruposAbertos(v).map(g => g.vence).sort(); horizonte = vs.length ? vs[vs.length - 1] : `${v}-${String(DIA_VENCIMENTO).padStart(2,'0')}`; }
- const saldo = saldoEmConta(hoje), entradas = entradasFuturas(horizonte), ap = aPagar(horizonte);
+ else {
+   // Com salário: o próximo salário tem que pagar tudo o que vence até a véspera do salário seguinte
+   // (ex.: salário de 31/12 paga Itaú 10/01 e Nubank 24/01; o de 29/01 paga o resto).
+   const prox = ultimoDiaUtil(currentMonth) > hoje ? ultimoDiaUtil(currentMonth) : ultimoDiaUtil(ymAdd(currentMonth, 1));
+   const seguinte = new Date(ultimoDiaUtil(ymAdd(prox.slice(0,7), 1)) + 'T12:00:00'); seguinte.setDate(seguinte.getDate() - 1);
+   horizonte = localDate(seguinte); motivo = `véspera do salário de ${nomeMesLongo(ymAdd(prox.slice(0,7), 1))}`;
+ }
+ const saldo = saldoEmConta(hoje), entradas = entradasFuturas(horizonte), ap = aPagar(horizonte, Boolean(DIARIA));
  const tEntradas = round2(entradas.reduce((s, t) => s + Number(t.amount), 0));
  // VR abatendo o Pix da mãe: o VR inteiro já foi descontado do que você paga, então a comida que ainda falta
  // comprar no ciclo vai aumentar esse Pix. Fica reservada para a sobra não contar o mesmo dinheiro duas vezes.
@@ -1630,7 +1644,7 @@ function calcularSobra(){
  const porDia = limite ? round2(limite.caixa / limite.dias) : null;
  // Se o aperto é antes de uma entrada: quanto sobra por dia depois dela, gastando o limite até lá.
  const depois = limite && limite.entrada && dias > limite.dias ? {de:limite.entrada, porDia: round2((sobra - Math.max(0, limite.caixa)) / (dias - limite.dias))} : null;
- return {saldo, entradas, linhas:ap.linhas, pagar:ap.total, reservaVR, sobra, dias, porDia, horizonte, etapas, limite, depois};
+ return {saldo, entradas, linhas:ap.linhas, pagar:ap.total, reservaVR, sobra, dias, porDia, horizonte, motivo, etapas, limite, depois};
 }
 
 // Conta da fatura: total do banco − o que não é seu = suas compras; Pix = suas compras + por fora − VR − o que te devem.
