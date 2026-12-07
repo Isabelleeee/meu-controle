@@ -1550,7 +1550,8 @@ function faturasEmAberto(){
 // Grupos que ainda vencem (hoje inclusive).
 function gruposAbertos(venc){
  const hoje = localDate(today);
- return obrigacoesDaFatura(venc).filter(g => g.vence >= hoje);
+ // Cartão com ciclo próprio: só entra a fatura cujo ciclo já começou (aberta ou fechada); a seguinte ainda não existe.
+ return obrigacoesDaFatura(venc).filter(g => g.vence >= hoje && (!g.ini || g.ini <= hoje));
 }
 function dividasPorCredor(){
  const m = new Map();
