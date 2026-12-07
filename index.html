@@ -278,7 +278,7 @@ const fmtDateTime = iso => new Date(iso).toLocaleString('pt-BR',{timeZone:'Ameri
 const fmtDate = iso => new Date(iso).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'});
 const capById = id => extra.captures.find(c => c.id === id);
 
-function limparExtras(){ recManual = false; pagManual = false; extra = {captures:[], receivables:[], people:[], closings:{}, balance:null, balances:{}, envelopes:{}, fixos:[], payables:[], debts:[], pagamentos:new Set()}; aplicarConfig(null); cfgCarregada = false; renderPending(); renderReceivables(); }
+function limparExtras(){ recManual = false; pagManual = false; sobraOffset = 0; extra = {captures:[], receivables:[], people:[], closings:{}, balance:null, balances:{}, envelopes:{}, fixos:[], payables:[], debts:[], pagamentos:new Set()}; aplicarConfig(null); cfgCarregada = false; renderPending(); renderReceivables(); }
 
 async function carregarExtras(){ await carregarConfig(); await Promise.all([carregarPendentes(), carregarRecebiveis(), carregarFechamentos(), carregarSaldo(), carregarFixos(), carregarPagar(), carregarPagamentos()]); await garantirSalarios(); await garantirRateios(); render(); }
 async function carregarFechamentos(){
@@ -978,32 +978,19 @@ function renderOrcamento(){
    vr = envelopeVRCartao(); cardVR = cardVRCartao(vr);
  }
  const sb = calcularSobra();
- $('orcCiclo').textContent = `Até ${fmtCurta(sb.horizonte)} (${sb.motivo}). Considera o que está no banco, o que ainda entra e tudo o que você tem que pagar.`;
+ $('orcCiclo').textContent = DIARIA ? 'Sobra de cada mês: do salário até a véspera do salário seguinte (no mês atual, a partir do que está no banco hoje), menos tudo o que vence nesse período.' : `Até ${fmtCurta(sb.horizonte)} (${sb.motivo}). Considera o que está no banco, o que ainda entra e tudo o que você tem que pagar.`;
  const cardSobra = sb.saldo == null
    ? `<article class="env"><h3>Sobra do mês</h3><div class="env-note">Informe o saldo do banco em Lançamentos para calcular a sobra.</div></article>`
-   : `<article class="env"><h3>Sobra do mês</h3>
-     <div class="env-today">Pode gastar por dia até ${fmtCurta(sb.limite.ate)}${sb.limite.entrada ? ' (antes de entrar dinheiro)' : ''}</div>
-     <div class="env-big ${sb.porDia < 0 ? 'red' : 'green'}">${money(sb.porDia)}</div>
-     ${sb.depois ? `<div class="env-note">Depois de ${fmtCurta(sb.depois.de)}: ${money(sb.depois.porDia)} por dia até ${fmtCurta(sb.horizonte)}, se gastar o limite até lá.</div>` : ''}
-     <div class="env-line"><span>No banco hoje</span><strong>${money(sb.saldo)}</strong></div>
-     ${sb.reservaVR ? `<div class="env-line"><span>− Comida que ainda falta no VR</span><strong>${money(sb.reservaVR)}</strong></div>` : ''}
-     ${(() => {
-       // Em ordem de data; antes de cada entrada, quanto há para gastar até a véspera dela.
-       const ev = [...sb.linhas.map(l => ({d:l.vence || '', html:`<div class="env-line"><span>− ${safe(l.titulo)}${l.vence ? ` (${fmtCurta(l.vence)}${l.prevista ? ', fatura ainda não abriu' : ''})` : ''}</span><strong>${money(l.valor)}</strong></div>`})),
-         ...sb.entradas.map(t => {
-           const e = sb.etapas.find(x => x.entrada === t.date), sub = e && sb.entradas.find(x => x.date === t.date) === t
-             ? `<div class="env-line"><span><strong>= Até ${fmtCurta(e.ate)}</strong>, ${e.dias} ${e.dias === 1 ? 'dia' : 'dias'}</span><strong class="${e.caixa < 0 ? 'red' : ''}">${money(e.caixa)}</strong></div>` : '';
-           return {d:t.date, entrada:true, html:`${sub}<div class="env-line"><span>+ ${safe(t.description)} (${fmtCurta(t.date)})</span><strong>${money(t.amount)}</strong></div>`};
-         })];
-       return ev.sort((a, b) => a.d.localeCompare(b.d) || (a.entrada ? 1 : 0) - (b.entrada ? 1 : 0)).map(x => x.html).join('');
-     })()}
-     <div class="env-line"><span><strong>= Sobra até ${fmtCurta(sb.horizonte)}</strong>, ${sb.dias} ${sb.dias === 1 ? 'dia' : 'dias'}</span><strong class="${sb.sobra < 0 ? 'red' : 'green'}">${money(sb.sobra)}</strong></div>
-     <div class="env-note">Dias contando hoje. Compras novas no cartão aumentam o que você tem que pagar; Pix e débito saem do banco. Valores a receber não entram na conta.</div>
-   </article>`;
+   : cardSobraMes(sobraDoMes(sobraOffset));
  orcAtual = {vr, sobra:sb};
  $('orcBody').style.gridTemplateColumns = cardVR ? 'repeat(2,minmax(0,1fr))' : '1fr';
  $('orcBody').innerHTML = cardVR + cardSobra;
 }
+
+$('orcBody').addEventListener('click', e => {
+ const b = e.target.closest('[data-sobra-nav]'); if(!b) return;
+ sobraOffset = Math.min(SOBRA_MESES - 1, Math.max(0, sobraOffset + Number(b.dataset.sobraNav))); renderOrcamento();
+});
 
 // ===== "Posso gastar?" =====
 let orcAtual = null;
@@ -1571,9 +1558,9 @@ function gruposAbertos(venc){
  return obrigacoesDaFatura(venc).filter(g => g.vence >= hoje && (!g.ini || g.ini <= hoje));
 }
 // Dívidas por credor e por fatura do credor (o que vence em 10/12 separado do que vence em 10/01).
-function dividasPorCredor(){
+function dividasPorCredor(comFuturas = false){
  const m = new Map();
- for(const d of [...extra.debts.map(x => ({nome:x.creditor_name, ...x})), ...extra.payables.map(x => ({nome:x.creditor, ...x}))]){
+ for(const d of [...extra.debts, ...(comFuturas ? extra.debtsFuturas || [] : [])].map(x => ({nome:x.creditor_name, ...x})).concat(extra.payables.map(x => ({nome:x.creditor, ...x})))){
    const k = `${d.nome}|${d.fatura || ''}`;
    if(!m.has(k)) m.set(k, {titulo:d.nome, fatura:d.fatura || null, valor:0, vence:d.venceFatura || null});
    const g = m.get(k); g.valor = round2(g.valor + d.amount);
@@ -1645,6 +1632,56 @@ function calcularSobra(){
  // Se o aperto é antes de uma entrada: quanto sobra por dia depois dela, gastando o limite até lá.
  const depois = limite && limite.entrada && dias > limite.dias ? {de:limite.entrada, porDia: round2((sobra - Math.max(0, limite.caixa)) / (dias - limite.dias))} : null;
  return {saldo, entradas, linhas:ap.linhas, pagar:ap.total, reservaVR, sobra, dias, porDia, horizonte, motivo, etapas, limite, depois};
+}
+
+// ===== Sobra por mês (do salário até a véspera do salário seguinte) =====
+// Mês 0: de hoje até a véspera do próximo salário, a partir do saldo do banco.
+// Mês k: o salário que cai no início do período menos tudo o que vence até a véspera do salário seguinte.
+let sobraOffset = 0;
+const SOBRA_MESES = 12;
+function diaAntes(iso){ const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); return localDate(d); }
+function sobraDoMes(k){
+ const hoje = localDate(today), sb = calcularSobra();
+ if(!DIARIA){
+   // Sem salário no painel: só o mês atual, até o último vencimento das faturas do mês.
+   return {k:0, ini:hoje, fim:sb.horizonte, mes:sb.horizonte.slice(0,7), entradas:[{desc:'No banco hoje', valor:sb.saldo}, ...sb.entradas.map(t => ({desc:t.description, data:t.date, valor:Number(t.amount)}))],
+     saidas:[...(sb.reservaVR ? [{desc:'Comida que ainda falta no VR', valor:sb.reservaVR}] : []), ...sb.linhas.map(l => ({desc:l.titulo, data:l.vence, valor:l.valor, prevista:l.prevista}))], sobra:sb.sobra, temSalario:false};
+ }
+ const prox = ultimoDiaUtil(currentMonth) > hoje ? ultimoDiaUtil(currentMonth) : ultimoDiaUtil(ymAdd(currentMonth, 1));
+ const pag = n => ultimoDiaUtil(ymAdd(prox.slice(0,7), n));
+ const ini = k === 0 ? hoje : pag(k - 1), fim = diaAntes(pag(k));
+ const entradas = [], saidas = [];
+ if(k === 0) entradas.push({desc:'No banco hoje', valor:saldoEmConta(hoje) ?? 0});
+ // Entradas no banco dentro do período (no mês atual, só as futuras).
+ for(const t of state.transactions.filter(t => t.type === 'income' && ehBanco(t.account) && t.date >= ini && t.date <= fim && (k > 0 || t.date > hoje)).sort((a, b) => a.date.localeCompare(b.date)))
+   entradas.push({desc:t.description, data:t.date, valor:Number(t.amount)});
+ if(k > 0){ const ym = ini.slice(0,7); if(!salarioDoMes(ym)) entradas.push({desc:`Salário de ${nomeMesLongo(ym)}, previsto`, data:ini, valor:salarioCalculado(ym)}); }
+ if(k === 0 && sb.reservaVR) saidas.push({desc:'Comida que ainda falta no VR', valor:sb.reservaVR});
+ // Faturas que vencem no período (inclusive as que ainda não abriram: parcelas e assinaturas).
+ for(let venc = faturasEmAberto()[0]; venc <= fim.slice(0,7); venc = ymAdd(venc, 1))
+   for(const g of obrigacoesDaFatura(venc)){
+     if(g.pago || g.vence < ini || g.vence > fim) continue;
+     // Pix da mãe em mês futuro: a comida desse mês sai do próprio VR, então conta o valor sem o desconto do VR.
+     const valor = k > 0 && g.chave === 'mae' ? g.bruto : g.total;
+     if(valor > 0) saidas.push({desc:g.titulo, data:g.vence, valor, prevista: Boolean(g.ini && g.ini > hoje)});
+   }
+ // Dívidas (inclusive parcelas futuras registradas por outra pessoa); sem vencimento, entram no mês atual.
+ for(const d of dividasPorCredor(true)) if(d.vence ? d.vence >= ini && d.vence <= fim : k === 0) saidas.push({desc:d.titulo, data:d.vence, valor:d.valor});
+ saidas.sort((a, b) => (a.data || '').localeCompare(b.data || ''));
+ const sobra = round2(entradas.reduce((s, e) => s + e.valor, 0) - saidas.reduce((s, e) => s + e.valor, 0));
+ return {k, ini, fim, mes:fim.slice(0,7), entradas, saidas, sobra, temSalario:true};
+}
+function cardSobraMes(m){
+ const linha = (sinal, x) => `<div class="env-line"><span>${sinal} ${safe(x.desc)}${x.data ? ` (${fmtCurta(x.data)}${x.prevista ? ', fatura ainda não abriu' : ''})` : ''}</span><strong>${money(x.valor)}</strong></div>`;
+ const nav = m.temSalario ? `<div class="mes-nav" style="margin:6px 0 4px"><button type="button" class="secondary" data-sobra-nav="-1" aria-label="Mês anterior"${m.k === 0 ? ' disabled' : ''}>‹</button><strong>${capitalizar(nomeMesLongo(m.mes))}</strong><button type="button" class="secondary" data-sobra-nav="1" aria-label="Próximo mês"${m.k >= SOBRA_MESES - 1 ? ' disabled' : ''}>›</button></div>` : '';
+ return `<article class="env"><h3>Sobra do mês</h3>${nav}
+   <div class="env-today">Sobra de ${nomeMesLongo(m.mes)} — de ${fmtCurta(m.ini)} a ${fmtCurta(m.fim)}</div>
+   <div class="env-big ${m.sobra < 0 ? 'red' : 'green'}">${money(m.sobra)}</div>
+   ${m.entradas.map(x => linha('+', x)).join('')}
+   ${m.saidas.map(x => linha('−', x)).join('')}
+   <div class="env-line"><span><strong>= Sobra de ${nomeMesLongo(m.mes)}</strong></span><strong class="${m.sobra < 0 ? 'red' : 'green'}">${money(m.sobra)}</strong></div>
+   <div class="env-note">${m.k === 0 ? 'Compras novas no cartão aumentam a fatura em que caírem; Pix e débito saem do banco.' : 'Previsto: só parcelas, assinaturas e dívidas já lançadas. Compras novas no cartão diminuem esta sobra.'} Valores a receber não entram na conta.</div>
+ </article>`;
 }
 
 // Conta da fatura: total do banco − o que não é seu = suas compras; Pix = suas compras + por fora − VR − o que te devem.
