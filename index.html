@@ -982,14 +982,23 @@ function renderOrcamento(){
  const cardSobra = sb.saldo == null
    ? `<article class="env"><h3>Sobra do mês</h3><div class="env-note">Informe o saldo do banco em Lançamentos para calcular a sobra.</div></article>`
    : `<article class="env"><h3>Sobra do mês</h3>
-     <div class="env-today">Pode gastar por dia até ${fmtCurta(sb.horizonte)}</div>
+     <div class="env-today">Pode gastar por dia até ${fmtCurta(sb.limite.ate)}${sb.limite.entrada ? ' (antes de entrar dinheiro)' : ''}</div>
      <div class="env-big ${sb.porDia < 0 ? 'red' : 'green'}">${money(sb.porDia)}</div>
+     ${sb.depois ? `<div class="env-note">Depois de ${fmtCurta(sb.depois.de)}: ${money(sb.depois.porDia)} por dia até ${fmtCurta(sb.horizonte)}, se gastar o limite até lá.</div>` : ''}
      <div class="env-line"><span>No banco hoje</span><strong>${money(sb.saldo)}</strong></div>
-     ${sb.entradas.map(t => `<div class="env-line"><span>+ ${safe(t.description)} (${fmtCurta(t.date)})</span><strong>${money(t.amount)}</strong></div>`).join('')}
-     ${sb.linhas.map(l => `<div class="env-line"><span>− ${safe(l.titulo)}${l.vence ? ` (${fmtCurta(l.vence)})` : ''}</span><strong>${money(l.valor)}</strong></div>`).join('')}
      ${sb.reservaVR ? `<div class="env-line"><span>− Comida que ainda falta no VR</span><strong>${money(sb.reservaVR)}</strong></div>` : ''}
-     <div class="env-line"><span><strong>= Sobra</strong></span><strong class="${sb.sobra < 0 ? 'red' : 'green'}">${money(sb.sobra)}</strong></div>
-     <div class="env-note">${sb.dias} ${sb.dias === 1 ? 'dia' : 'dias'}, contando hoje. Compras novas no cartão aumentam o que você tem que pagar; Pix e débito saem do banco. Valores a receber não entram na conta.</div>
+     ${(() => {
+       // Em ordem de data; antes de cada entrada, quanto há para gastar até a véspera dela.
+       const ev = [...sb.linhas.map(l => ({d:l.vence || '', html:`<div class="env-line"><span>− ${safe(l.titulo)}${l.vence ? ` (${fmtCurta(l.vence)})` : ''}</span><strong>${money(l.valor)}</strong></div>`})),
+         ...sb.entradas.map(t => {
+           const e = sb.etapas.find(x => x.entrada === t.date), sub = e && sb.entradas.find(x => x.date === t.date) === t
+             ? `<div class="env-line"><span><strong>= Até ${fmtCurta(e.ate)}</strong>, ${e.dias} ${e.dias === 1 ? 'dia' : 'dias'}</span><strong class="${e.caixa < 0 ? 'red' : ''}">${money(e.caixa)}</strong></div>` : '';
+           return {d:t.date, entrada:true, html:`${sub}<div class="env-line"><span>+ ${safe(t.description)} (${fmtCurta(t.date)})</span><strong>${money(t.amount)}</strong></div>`};
+         })];
+       return ev.sort((a, b) => a.d.localeCompare(b.d) || (a.entrada ? 1 : 0) - (b.entrada ? 1 : 0)).map(x => x.html).join('');
+     })()}
+     <div class="env-line"><span><strong>= Sobra até ${fmtCurta(sb.horizonte)}</strong>, ${sb.dias} ${sb.dias === 1 ? 'dia' : 'dias'}</span><strong class="${sb.sobra < 0 ? 'red' : 'green'}">${money(sb.sobra)}</strong></div>
+     <div class="env-note">Dias contando hoje. Compras novas no cartão aumentam o que você tem que pagar; Pix e débito saem do banco. Valores a receber não entram na conta.</div>
    </article>`;
  orcAtual = {vr, sobra:sb};
  $('orcBody').style.gridTemplateColumns = cardVR ? 'repeat(2,minmax(0,1fr))' : '1fr';
@@ -1013,11 +1022,13 @@ function avaliarGasto(valor, cat){
      `Passa do VR em ${money(excesso)}, que sai da sua sobra: ela cai para ${money(sobraDepois(excesso))}.`];
  }
  if(sb.saldo == null) return ['cuidado', 'Sem saldo informado.', 'Informe o saldo do banco em Lançamentos para eu calcular a sobra.'];
+ // Compara com o trecho mais apertado (ex.: até a véspera do salário), não com a sobra do mês inteiro.
+ const lim = sb.limite, caixaDepois = round2(lim.caixa - valor), diasDepois = Math.max(0, lim.dias - 1);
  if(valor <= sb.porDia)
-   return ['sim', 'Pode.', `Cabe no que você pode gastar hoje. A sobra até ${fmtCurta(sb.horizonte)} fica em ${money(sobraDepois(valor))}.`];
- if(valor <= sb.sobra)
-   return ['cuidado', 'Pode, mas aperta os próximos dias.', `${depois ? `Os próximos ${depois} dias ficam com ${money(round2(sobraDepois(valor) / depois))} por dia. ` : ''}A sobra até ${fmtCurta(sb.horizonte)} cai para ${money(sobraDepois(valor))}.`];
- return ['nao', 'Não deveria.', `Passa da sobra em ${money(round2(valor - Math.max(0, sb.sobra)))}: faltaria dinheiro para pagar os cartões e as dívidas.`];
+   return ['sim', 'Pode.', `Cabe no que você pode gastar hoje. Até ${fmtCurta(lim.ate)} ficam ${money(caixaDepois)}.`];
+ if(valor <= lim.caixa)
+   return ['cuidado', 'Pode, mas aperta os próximos dias.', `${diasDepois ? `Os próximos ${diasDepois} dias até ${fmtCurta(lim.ate)} ficam com ${money(round2(caixaDepois / diasDepois))} por dia. ` : ''}A sobra até ${fmtCurta(sb.horizonte)} cai para ${money(sobraDepois(valor))}.`];
+ return ['nao', 'Não deveria.', `Passa em ${money(round2(valor - Math.max(0, lim.caixa)))} do que você tem até ${fmtCurta(lim.ate)}: faltaria dinheiro para pagar o que vence antes${lim.entrada ? ' de o dinheiro entrar' : ''}.`];
 }
 
 function verificarGasto(){
@@ -1602,7 +1613,24 @@ function calcularSobra(){
  }
  const sobra = saldo == null ? null : round2(saldo + tEntradas - ap.total - reservaVR);
  const dias = Math.max(1, diasEntre(hoje, horizonte, false).length);
- return {saldo, entradas, linhas:ap.linhas, pagar:ap.total, reservaVR, sobra, dias, porDia: sobra == null ? null : round2(sobra / dias), horizonte};
+ // O dinheiro tem que durar até cada entrada: antes do salário só conta o que já está no banco
+ // menos o que vence antes dele. O limite do dia é o do trecho mais apertado.
+ const etapas = [];
+ if(sobra != null){
+   const soma = arr => arr.reduce((s, x) => s + Number(x.amount ?? x.valor), 0);
+   for(const d of [...new Set(entradas.map(t => t.date))].sort()){
+     const ant = new Date(d + 'T12:00:00'); ant.setDate(ant.getDate() - 1);
+     const ate = localDate(ant) < hoje ? hoje : localDate(ant);
+     const caixa = round2(saldo + soma(entradas.filter(t => t.date < d)) - soma(ap.linhas.filter(l => !l.vence || l.vence < d)) - reservaVR);
+     etapas.push({ate, entrada:d, caixa, dias: Math.max(1, diasEntre(hoje, ate, false).length)});
+   }
+   etapas.push({ate:horizonte, entrada:null, caixa:sobra, dias});
+ }
+ const limite = etapas.length ? etapas.reduce((m, e) => e.caixa / e.dias < m.caixa / m.dias ? e : m) : null;
+ const porDia = limite ? round2(limite.caixa / limite.dias) : null;
+ // Se o aperto é antes de uma entrada: quanto sobra por dia depois dela, gastando o limite até lá.
+ const depois = limite && limite.entrada && dias > limite.dias ? {de:limite.entrada, porDia: round2((sobra - Math.max(0, limite.caixa)) / (dias - limite.dias))} : null;
+ return {saldo, entradas, linhas:ap.linhas, pagar:ap.total, reservaVR, sobra, dias, porDia, horizonte, etapas, limite, depois};
 }
 
 // Conta da fatura: total do banco − o que não é seu = suas compras; Pix = suas compras + por fora − VR − o que te devem.
