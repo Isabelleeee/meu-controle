@@ -967,6 +967,7 @@ function renderOrcamento(){
      <div class="env-line"><span>No banco hoje</span><strong>${money(sb.saldo)}</strong></div>
      ${sb.entradas.map(t => `<div class="env-line"><span>+ ${safe(t.description)} (${fmtCurta(t.date)})</span><strong>${money(t.amount)}</strong></div>`).join('')}
      ${sb.linhas.map(l => `<div class="env-line"><span>− ${safe(l.titulo)}${l.vence ? ` (${fmtCurta(l.vence)})` : ''}</span><strong>${money(l.valor)}</strong></div>`).join('')}
+     ${sb.reservaVR ? `<div class="env-line"><span>− Comida que ainda falta no VR</span><strong>${money(sb.reservaVR)}</strong></div>` : ''}
      <div class="env-line"><span><strong>= Sobra</strong></span><strong class="${sb.sobra < 0 ? 'red' : 'green'}">${money(sb.sobra)}</strong></div>
      <div class="env-note">${sb.dias} ${sb.dias === 1 ? 'dia' : 'dias'}, contando hoje. Compras novas no cartão aumentam o que você tem que pagar; Pix e débito saem do banco. Valores a receber não entram na conta.</div>
    </article>`;
@@ -1559,9 +1560,18 @@ function calcularSobra(){
  const horizonte = `${venc}-${String(DIA_VENCIMENTO).padStart(2,'0')}`;
  const saldo = saldoEmConta(hoje), entradas = entradasFuturas(horizonte), ap = aPagar(horizonte);
  const tEntradas = round2(entradas.reduce((s, t) => s + Number(t.amount), 0));
- const sobra = saldo == null ? null : round2(saldo + tEntradas - ap.total);
+ // VR abatendo o Pix da mãe: o VR inteiro já foi descontado do que você paga, então a comida que ainda falta
+ // comprar no ciclo vai aumentar esse Pix. Fica reservada para a sobra não contar o mesmo dinheiro duas vezes.
+ let reservaVR = 0;
+ if(CFG.vr_mode === 'offset_mae'){
+   const {ini, fim} = cicloDaFatura(venc);
+   const vrs = state.transactions.filter(t => t.type === 'income' && t.category === 'VR' && t.date >= ini && t.date <= fim);
+   const orc = vrs.length ? vrs.reduce((s, t) => s + Number(t.amount), 0) : VR_ESTIMADO;
+   reservaVR = Math.max(0, round2(calcularEnvelope({orcamento:orc, filtro:t => t.category === CAT_VR, ini, fim, soUteis:true}).restante));
+ }
+ const sobra = saldo == null ? null : round2(saldo + tEntradas - ap.total - reservaVR);
  const dias = Math.max(1, diasEntre(hoje, horizonte, false).length);
- return {saldo, entradas, linhas:ap.linhas, pagar:ap.total, sobra, dias, porDia: sobra == null ? null : round2(sobra / dias), horizonte};
+ return {saldo, entradas, linhas:ap.linhas, pagar:ap.total, reservaVR, sobra, dias, porDia: sobra == null ? null : round2(sobra / dias), horizonte};
 }
 
 // Conta da fatura: total do banco − o que não é seu = suas compras; Pix = suas compras + por fora − VR − o que te devem.
