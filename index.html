@@ -172,7 +172,7 @@ function saveLocal(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); 
 function setStatus(message){ $('syncStatus').textContent = message; }
 function safe(s){ return String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function transactionToDb(t,userId){ return {id:t.id,user_id:userId,description:t.description,amount:t.amount,my_share:t.share ?? null,type:t.type,category:t.category || 'Outros',transaction_date:t.date,account:t.account || null}; }
-function transactionFromDb(t){ return {id:t.id,description:t.description,amount:Number(t.amount),share:t.my_share == null ? null : Number(t.my_share),type:t.type,category:t.category || 'Outros',date:t.transaction_date,account:t.account || ''}; }
+function transactionFromDb(t){ return {id:t.id,description:t.description,amount:Number(t.amount),share:t.my_share == null ? null : Number(t.my_share),type:t.type,category:t.category || 'Outros',date:t.transaction_date,account:t.account || '',createdAt:t.created_at || null}; }
 function installmentToDb(i,userId){ return {id:i.id,user_id:userId,description:i.name,installment_amount:i.amount,total_installments:i.total??null,current_installment:i.current??null,start_date:i.startMonth?`${i.startMonth}-01`:null,end_date:`${i.endMonth}-01`,account:i.account||null,share:i.share??null}; }
 function installmentFromDb(i){ return {id:i.id,name:i.description,amount:Number(i.installment_amount),endMonth:String(i.end_date || localDate(today)).slice(0,7),startMonth:i.start_date?String(i.start_date).slice(0,7):null,account:i.account||'',total:i.total_installments??null,current:i.current_installment??null,share:i.share==null?null:Number(i.share)}; }
 async function syncTransactionToSupabase(t){
@@ -657,9 +657,9 @@ const vrCalculado = ym => round2(diasUteis(ym) * (Number(CFG.vr_daily) || 0));
 const nomeMesLongo = ym => new Date(ym + '-02T12:00:00').toLocaleDateString('pt-BR', {month:'long'});
 
 async function carregarSaldo(){
- const {data, error} = await supabaseClient.from('account_balances').select('account,amount,as_of');
+ const {data, error} = await supabaseClient.from('account_balances').select('account,amount,as_of,updated_at');
  if(error){ console.error('Erro ao carregar saldo:', error.message); return; }
- extra.balances = Object.fromEntries(data.map(r => [r.account, {amount:Number(r.amount), asOf:String(r.as_of).slice(0,10)}]));
+ extra.balances = Object.fromEntries(data.map(r => [r.account, {amount:Number(r.amount), asOf:String(r.as_of).slice(0,10), updatedAt:r.updated_at || null}]));
  extra.balance = extra.balances[CONTA_PRINCIPAL] || null;
  renderRenda(); renderOrcamento();
 }
@@ -680,9 +680,16 @@ async function garantirSalarios(){
  saveLocal(); render();
 }
 
+// Movimento posterior ao saldo informado: data depois do dia do saldo, ou no mesmo dia mas lançado depois de salvar o saldo.
+// Sem horário (lançamento antigo sem created_at), vale só a data.
+function depoisDoSaldo(data, criadoEm, b){
+ if(data > b.asOf) return true;
+ if(data < b.asOf || !criadoEm || !b.updatedAt) return false;
+ return new Date(criadoEm) > new Date(b.updatedAt);
+}
 function saldoEmConta(ate){
  const b = extra.balance; if(!b) return null;
- const mov = state.transactions.filter(t => ehBanco(t.account) && t.date > b.asOf && t.date <= ate);
+ const mov = state.transactions.filter(t => ehBanco(t.account) && depoisDoSaldo(t.date, t.createdAt, b) && t.date <= ate);
  return round2(b.amount + mov.reduce((s, t) => s + (t.type === 'income' ? 1 : -1) * Number(t.amount), 0));
 }
 
@@ -729,7 +736,7 @@ async function salvarSaldo(valor, conta = CONTA_PRINCIPAL){
  const row = {user_id:session.user.id, account:conta, amount:round2(valor), as_of:localDate(today), updated_at:new Date().toISOString()};
  const {error} = await supabaseClient.from('account_balances').upsert(row, {onConflict:'user_id,account'});
  if(error){ console.error('Erro ao salvar saldo:', error.message); alert('Não foi possível salvar o saldo: ' + error.message); return; }
- extra.balances[conta] = {amount:row.amount, asOf:row.as_of}; extra.balance = extra.balances[CONTA_PRINCIPAL] || null;
+ extra.balances[conta] = {amount:row.amount, asOf:row.as_of, updatedAt:row.updated_at}; extra.balance = extra.balances[CONTA_PRINCIPAL] || null;
  renderRenda(); renderOrcamento(); setStatus('Saldo atualizado');
 }
 
@@ -788,7 +795,7 @@ $('transactionForm').addEventListener('submit', async e => {
    $('txMsg').textContent = `Salvo: ${inst.name} em ${nParc}x de ${money(inst.amount)}, 1ª na fatura de ${mesCurtoParc(inst.startMonth)}${debtors.length ? ` — a receber por parcela: ${debtors.map(d => `${d.name} ${money(round2(d.amount / nParc))}`).join(', ')}` : ''}`;
    return;
  }
- const transaction = {id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), description:$('descricao').value.trim(), amount, share, type:tipo, category:$('categoria').value, date:$('data').value, account:$('cartao').value};
+ const transaction = {id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), description:$('descricao').value.trim(), amount, share, type:tipo, category:$('categoria').value, date:$('data').value, account:$('cartao').value, createdAt:new Date().toISOString()};
  state.transactions.push(transaction); saveLocal(); render();
  let sincronizou = false;
  try{ sincronizou = await syncTransactionToSupabase(transaction); setStatus('Transação salva na nuvem'); }
@@ -1156,7 +1163,9 @@ function garantirOpcao(el, v){
 function envelopeVRCartao(){
  const conta = CFG.vr_account, b = extra.balances[conta], hoje = localDate(today);
  if(!conta || !b) return null;
- const mov = state.transactions.filter(t => t.account === conta && t.date > b.asOf && t.date <= hoje);
+ // Compras no cartão do VR: lançadas + capturadas pelo celular ainda em Pendentes (descontam na hora).
+ const pend = extra.captures.filter(c => c.card === conta && c.amount != null).map(c => ({type:'expense', amount:c.amount, date:dataSP(c.captured_at), createdAt:c.captured_at}));
+ const mov = [...state.transactions.filter(t => t.account === conta), ...pend].filter(t => depoisDoSaldo(t.date, t.createdAt, b) && t.date <= hoje);
  const efeito = t => (t.type === 'income' ? 1 : -1) * Number(t.amount);
  // Saldo no início do dia: base + tudo antes de hoje + créditos de hoje.
  const inicio = round2(b.amount + mov.filter(t => t.date < hoje || t.type === 'income').reduce((s, t) => s + efeito(t), 0));
@@ -1182,7 +1191,7 @@ function cardVRCartao(env){
    <div class="env-line"><span>Saldo no cartão</span><strong class="${env.restante < 0 ? 'red' : ''}">${money(env.restante)}</strong></div>
    <div class="env-line"><span>Próximo crédito (${fmtCurta(env.prox)})</span><strong>${money(env.creditoPrevisto)}</strong></div>
    <div class="env-line"><span>${env.dias} ${env.dias === 1 ? 'dia útil' : 'dias úteis'} até lá${env.hojeConta ? ', contando hoje' : ''}</span><strong>${env.hojeConta && env.limiteProximos != null ? money(env.limiteProximos) + ' /dia depois de hoje' : ''}</strong></div>
-   <div class="env-note">Consome só as compras lançadas na conta "${safe(conta)}". A sobra acumula para o mês seguinte.</div>
+   <div class="env-note">Desconta as compras na conta "${safe(conta)}": as lançadas e as capturadas pelo celular que ainda estão em Pendentes. Compra feita antes de você atualizar o saldo não desconta de novo. A sobra acumula para o mês seguinte.</div>
    <div class="inline-edit"><input type="number" step="0.01" min="0" value="${round2(env.creditoPrevisto).toFixed(2)}" data-vr-valor aria-label="Valor do próximo crédito"><button type="button" class="secondary" data-save-vr-valor>Salvar próximo crédito</button></div>
    ${editar(env.restante.toFixed(2), 'Atualizar saldo')}</article>`;
 }
